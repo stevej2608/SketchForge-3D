@@ -1,6 +1,8 @@
 "use client";
 
-import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Triangle as TriangleIcon, X } from "lucide-react";
+import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Sun, Triangle as TriangleIcon, X } from "lucide-react";
+// SOLAR: solar planner UI (phase M mock-up)
+import { SolarMode, type SolarSunLight } from "@/components/solar/SolarMode";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -5524,6 +5526,9 @@ export function SketchForgeEditor({
   const interactionHistoryTimerRef = useRef<number | null>(null);
   const [projectInteractionActive, setProjectInteractionActive] = useState(false);
   const [toolbarMode, setToolbarMode] = useState<ToolbarMode>("geometry");
+  // SOLAR: solar mode flag and the sun the viewport should light the scene with
+  const [solarMode, setSolarMode] = useState(false);
+  const [solarSun, setSolarSun] = useState<SolarSunLight | null>(null);
   const [sketchActive, setSketchActive] = useState(false);
   const [activeSketchWorkplane, setActiveSketchWorkplane] = useState<PlacementWorkplane>(
     () => normalizePlacementWorkplane(initialPlacementWorkplane, initialPlacementElevation),
@@ -9176,6 +9181,8 @@ export function SketchForgeEditor({
           setTopPanel((current) => (current === panel ? null : panel));
           setMenuOpen(false);
         }}
+        solarActive={solarMode} // SOLAR:
+        onSolar={() => setSolarMode((active) => !active)}
         onAddShape={(shape) => {
           addShape(shape);
           setTopPanel(null);
@@ -9270,9 +9277,14 @@ export function SketchForgeEditor({
           themePreference={themePreference}
           resolvedTheme={resolvedTheme}
           onThemePreferenceChange={onThemePreferenceChange}
+          solarSun={solarMode ? solarSun : null} // SOLAR:
           />
         )}
       </div>
+      {/* SOLAR: solar planner overlays (3D view only) */}
+      {solarMode && !(toolbarMode === "sketch" && sketchActive) ? (
+        <SolarMode workspace={workspaceSettings} onSunChange={setSolarSun} onClose={() => setSolarMode(false)} />
+      ) : null}
       {edgeModifier ? (
         <EdgeModifierPanel
           kind={edgeModifier.kind}
@@ -9478,6 +9490,8 @@ function SecondaryToolbar({
   onUngroup,
   onUndo,
   onTopPanel,
+  solarActive,
+  onSolar,
   onAddShape,
 }: {
   toolbarMode: ToolbarMode;
@@ -9533,6 +9547,8 @@ function SecondaryToolbar({
   onUngroup: () => void;
   onUndo: () => void;
   onTopPanel: (panel: TopPanel) => void;
+  solarActive: boolean; // SOLAR:
+  onSolar: () => void;
   onAddShape: (shape: ShapeAsset) => void;
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
@@ -9931,6 +9947,10 @@ function SecondaryToolbar({
           </button>
           <button className="action-icon-button" aria-label="Workspace settings" title="Workspace settings" onClick={() => window.dispatchEvent(new Event("sketchforge:open-workspace-settings"))}>
             <ToolbarSettingsIcon />
+          </button>
+          {/* SOLAR: toggles the solar planner */}
+          <button className={`action-icon-button solar-toggle-button ${solarActive ? "active" : ""}`} aria-label="Solar" aria-pressed={solarActive} title="Solar planner" onClick={onSolar}>
+            <Sun size={24} aria-hidden="true" />
           </button>
         </div>
       </div>

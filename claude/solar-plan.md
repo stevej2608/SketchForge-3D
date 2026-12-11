@@ -173,7 +173,7 @@ Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loade
 
 | # | Session | Prompt to paste | Depends on | Status / notes for next session |
 |---|---------|-----------------|-----------|------|
-| 1 | GUI mock-up | "Do phase M of claude/solar-plan.md" | – | |
+| 1 | GUI mock-up | "Do phase M of claude/solar-plan.md" | – | Done. `components/solar/SolarMode.tsx` owns all solar UI state (site, month/hour, panel types, surfaces) and emits a `SolarSunLight` {direction, altitudeDeg}; the viewport applies it via `solarLighting.ts` (key light = sun, restores on exit). Only `lib/solar/mockData.ts` is fake: swap `mockSunPosition`/`mockDayLength`/`mockSunPath` for the engine in phase 3 and the yield/surface/panel mocks in phases 4–5. Site is component state only (phase 2 persists it). |
 | 2a | Geometry split | "Do phase 0, geometry split only" | – | |
 | 2b | 1:100 scale | "Do phase 0, 1:100 scale option only" | – | |
 | 2c | Solar engine | "Do phase 1 (lib/solar engine + tests)" | – | Done. Import from `@/lib/solar`. Flow: `fetchNasaPowerClimate` (cache the plain-JSON `MonthlyClimate` in the project; `climateMatchesSite`) or `clearSkyClimate` → `yearSkySamples` → `pvYield(samples, {tiltDeg, azimuthDeg}, {kWp}, {beamVisible, skyViewFactor})` for shading; `planeIrradiationByMonth` for the heat map. Azimuth is clockwise from true north; `sunDirectionENU` gives x=E,y=N,z=up. Isotropic sky is default (Hay-Davies optional, overshoots UK winter). Vs PVGIS: H(i)_y within 3 %, E_y 1–5 % high. |

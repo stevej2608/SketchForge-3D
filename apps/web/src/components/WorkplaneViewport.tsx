@@ -75,6 +75,9 @@ import {
 } from "@/components/workplane/TransformOverlay";
 import type { AlignAxis, AlignHandleStatus, AlignTarget, GridSize, MeasurementAccuracy, ShapeAsset, WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import type { CadModifierEdge } from "@/lib/cadModifierTypes";
+// SOLAR: sun lighting for solar mode
+import type { SolarSunLight } from "@/components/solar/SolarMode";
+import { applySolarShadowToNewShape, applySolarSun } from "@/components/solar/solarLighting";
 
 const WORKPLANE_WIDTH = 200;
 const WORKPLANE_DEPTH = 140;
@@ -222,6 +225,7 @@ type WorkplaneViewportProps = {
   themePreference?: AppThemePreference;
   resolvedTheme?: ResolvedAppTheme;
   onThemePreferenceChange?: (preference: AppThemePreference) => void;
+  solarSun?: SolarSunLight | null; // SOLAR:
 };
 
 type WorkspaceSettings = WorkplaneWorkspaceSettings;
@@ -278,6 +282,8 @@ type ThreeState = {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera | THREE.OrthographicCamera;
   controls: OrbitControls;
+  keyLight: THREE.DirectionalLight; // SOLAR:
+  hemiLight: THREE.HemisphereLight;
   workplaneLayer: THREE.Group;
   workplanePreviewLayer: THREE.Group;
   shapeLayer: THREE.Group;
@@ -2391,6 +2397,7 @@ export function WorkplaneViewport({
   themePreference = "system",
   resolvedTheme = "light",
   onThemePreferenceChange,
+  solarSun = null, // SOLAR:
 }: WorkplaneViewportProps) {
   const [snapOpen, setSnapOpen] = useState(false);
   const [snap, setSnap] = useState<GridSize>(() => normalizeSnapGrid(initialSnap, DEFAULT_SNAP_GRID));
@@ -5041,6 +5048,14 @@ export function WorkplaneViewport({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onWorkplaneModeChange, resetView, rulerToolsOpen, setPlacementWorkplaneAtSelection, setRulerActive, setViewCubeFace, togglePlacementWorkplane, toggleProjection, zoomCamera]);
 
+  // SOLAR: in solar mode the key light is the sun
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state) return;
+    applySolarSun(state.renderer, state.keyLight, state.hemiLight, state.shapeLayer, solarSun);
+    state.needsRender = true;
+  }, [solarSun]);
+
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>
       <div className="view-cube" aria-label="View orientation cube" onPointerDown={(event) => event.stopPropagation()}>
@@ -5357,6 +5372,8 @@ function createThreeScene(host: HTMLDivElement): ThreeState {
     scene,
     camera,
     controls,
+    keyLight: key, // SOLAR:
+    hemiLight: ambient,
     workplaneLayer,
     workplanePreviewLayer,
     shapeLayer,
@@ -6179,6 +6196,7 @@ function rebuildShapes(
         state.needsRender = true;
       });
       state.shapeLayer.add(object);
+      applySolarShadowToNewShape(state.shapeLayer, object); // SOLAR:
       record = {
         object,
         shape,
