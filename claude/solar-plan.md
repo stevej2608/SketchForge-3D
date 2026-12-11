@@ -169,7 +169,7 @@ This is the first visible milestone and matches the SunTrace viewer.
 
 ## Sessions
 
-Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loaded, reads just its own phase above, and ends with one commit. Sessions on the same row group can run in parallel, because they touch different files.
+Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loaded, reads just its own phase above plus the `claude/phase*-summary.md` files of the rows it depends on, and ends with its commit plus a phase summary in `claude/` (see the Rules in `CLAUDE.md`). Sessions on the same row group can run in parallel, because they touch different files.
 
 | # | Session | Prompt to paste | Depends on | Status / notes for next session |
 |---|---------|-----------------|-----------|------|

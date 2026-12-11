@@ -28,4 +28,6 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - Pure logic goes in `lib/` with a matching `tests/unit/<name>.test.ts`.
 - Before finishing: `npm run typecheck && npm test`.
 - When a session is done, tick its box under Progress above, and add one line of notes for the next session in the plan's "Sessions" table.
+- Also write a phase summary in `claude/`, named `phase<N>-<topic>-summary.md` (e.g. `phase4-shading-summary.md`). Follow the style of the existing ones: a title and one paragraph (session, commit, date, what now works), then **Files** (table), how it works, a result on a test model where there is one, **Decisions**, **Checked** (tests run, what was or wasn't checked in the app) and **For later phases**. Commit it as `docs: add phase <N> <topic> summary`.
+- When starting a phase, read the summaries of the phases it depends on (listed in the plan's "Sessions" table) before the code.
 - Test models and reference data: `tests/fixtures/solar/`. Read its README; models are listed in `models/models.json`. Use these, not the debian-server.
