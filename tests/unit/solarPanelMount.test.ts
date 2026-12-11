@@ -130,7 +130,10 @@ describe("tilted panels", () => {
 
   it("keeps the flat layout with no tilt", () => {
     const spec = mountSpec(PANEL, "portrait", { tiltDeg: 0, facing: "east" }, { axis: "u", sign: 1 }, 1, 0.3, 5);
-    expect([spec.w, spec.h, spec.rowGapU, spec.rowGapV]).toEqual([1, 2, undefined, undefined]);
+    // Portrait's long side runs along the facing axis (here u), as it would once tilted.
+    expect([spec.w, spec.h, spec.rowGapU, spec.rowGapV]).toEqual([2, 1, undefined, undefined]);
+    const down = mountSpec(PANEL, "portrait", { tiltDeg: 0, facing: "downslope" }, { axis: "v", sign: -1 }, 1, 0.3, 5);
+    expect([down.w, down.h]).toEqual([1, 2]);
     expect(spec.mount.tiltDeg).toBe(0);
     expect(mountedPanelShape(flatFrame, { cu: 0, cv: 0, w: 1, h: 2 }, spec, options("p")).kind).toBe("box");
   });
@@ -251,6 +254,33 @@ describe("re-mounting placed panels", () => {
     expect(back.x).toBeCloseTo(flatBox.x, 6);
     expect(back.z).toBeCloseTo(flatBox.z, 6);
     expect(back.elevation).toBeCloseTo(flatBox.elevation!, 6);
+  });
+
+  it("keeps a flat panel's heading when it is tilted, with north turned off-grid", () => {
+    // North at 233°: south on a flat roof is nearer the model's X axis than its Z axis.
+    const turned = { latitude: LONDON, northAngleDeg: 233, metresPerUnit: 1 };
+    const facing = facingAxis(flatFrame, "downslope", LONDON, 233);
+    expect(facing.axis).toBe("u");
+    const longSide = (shape: WorkplaneShape) => {
+      const pose = panelPose(shape, 233);
+      const across: Vec3 = [pose.x[2], 0, -pose.x[0]];
+      const xLength = shape.kind === "wedge" ? Math.hypot(shape.width, shape.height) : shape.width;
+      return xLength >= shape.depth ? pose.x.map((n) => Math.abs(Math.round(n))) : across.map((n) => Math.abs(Math.round(n)));
+    };
+    for (const orientation of ["portrait", "landscape"] as const) {
+      const spec = mountSpec(PANEL, orientation, { tiltDeg: 0, facing: "downslope" }, facing, 1, 0.3, 0);
+      const box = mountedPanelShape(flatFrame, { cu: 0, cv: 0, w: spec.w, h: spec.h }, spec, options("b"));
+      expect(panelOrientationOf(box, turned)).toBe(orientation);
+      const tilted = remountPanelShape(box, PANEL, { tiltDeg: 45, facing: "downslope" }, orientation, turned);
+      expect(panelOrientationOf(tilted, turned)).toBe(orientation);
+      expect(longSide(tilted)).toEqual(longSide(box));
+      // Switching a flat box's orientation turns it a quarter, and tilting it then doesn't.
+      const other = orientation === "portrait" ? "landscape" : "portrait";
+      const switched = remountPanelShape(box, PANEL, { tiltDeg: 0, facing: "downslope" }, other, turned);
+      expect(panelOrientationOf(switched, turned)).toBe(other);
+      const switchedTilted = remountPanelShape(switched, PANEL, { tiltDeg: 45, facing: "downslope" }, other, turned);
+      expect(longSide(switchedTilted)).toEqual(longSide(switched));
+    }
   });
 
   it("follows its type's size and keeps its mount", () => {

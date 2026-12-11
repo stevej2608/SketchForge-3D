@@ -160,7 +160,7 @@ function newPanelId() {
 /** A panel shape resized and recoloured to its type, keeping its underside, turn, mount and portrait/landscape. */
 function syncPanelShape(shape: WorkplaneShape, type: PanelType, context: RemountContext): WorkplaneShape {
   if (panelMatchesType(shape, type, context.metresPerUnit)) return shape;
-  return remountPanelShape(shape, type, panelMountOf(shape), panelOrientationOf(shape), context);
+  return remountPanelShape(shape, type, panelMountOf(shape), panelOrientationOf(shape, context), context);
 }
 
 function downloadCsv(text: string, fileName: string) {
@@ -448,7 +448,8 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
   const faceSpecs = useMemo(
     () =>
       faces.map(({ outline: { frame } }) => {
-        const facing = facingAxis(frame, mount.facing, latitude, site.northAngleDeg);
+        // A flat panel's portrait/landscape is read against down the roof (equator on a flat roof).
+        const facing = facingAxis(frame, mount.tiltDeg > 0 ? mount.facing : "downslope", latitude, site.northAngleDeg);
         const { along } = moduleSides(placeType, orientation, metresPerUnit);
         const rowGap =
           settings.rowGapM !== null ? settings.rowGapM / metresPerUnit : autoRowGap(frame.normal, axisVector(frame, facing), mountRise(along, mount.tiltDeg), designSun);
@@ -579,7 +580,7 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
           if (!type) return shape;
           const now = panelMountOf(shape);
           const nextMount = { tiltDeg: clampTilt(patch.tiltDeg ?? now.tiltDeg), facing: patch.facing ?? now.facing };
-          return remountPanelShape(shape, type, nextMount, patch.orientation ?? panelOrientationOf(shape), remountContext);
+          return remountPanelShape(shape, type, nextMount, patch.orientation ?? panelOrientationOf(shape, remountContext), remountContext);
         }),
       `Re-mounted ${ids.size} panel${ids.size === 1 ? "" : "s"}`,
     );
@@ -589,13 +590,13 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
     const shape = selectedPanels[0];
     if (!shape?.solarPanel) return;
     const now = panelMountOf(shape);
-    updateSettings({ panelTypeId: shape.solarPanel.panelTypeId, orientation: panelOrientationOf(shape), tiltDeg: now.tiltDeg, facing: now.facing });
+    updateSettings({ panelTypeId: shape.solarPanel.panelTypeId, orientation: panelOrientationOf(shape, remountContext), tiltDeg: now.tiltDeg, facing: now.facing });
     setPlaceNote(null);
   };
   const selectionView = useMemo(() => {
     if (selectedPanels.length === 0) return null;
     const mounts = selectedPanels.map(panelMountOf);
-    const orientations = selectedPanels.map(panelOrientationOf);
+    const orientations = selectedPanels.map((shape) => panelOrientationOf(shape, remountContext));
     const same = <T,>(values: T[]) => values.every((value) => value === values[0]);
     return {
       count: selectedPanels.length,
@@ -603,7 +604,7 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
       facing: same(mounts.map((m) => m.facing)) ? mounts[0].facing : null,
       orientation: same(orientations) ? orientations[0] : null,
     };
-  }, [selectedPanels]);
+  }, [selectedPanels, remountContext]);
   const selectedFaceIndex = surfaces.findIndex((surface) => surface.id === selectedSurfaceId);
   const shownSpec = faceSpecs[selectedFaceIndex >= 0 ? selectedFaceIndex : 0];
   const autoGapM = shownSpec && mount.tiltDeg > 0 && settings.rowGapM === null ? ((shownSpec.rowGapU ?? 0) + (shownSpec.rowGapV ?? 0)) * metresPerUnit : null;

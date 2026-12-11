@@ -213,8 +213,11 @@ export function mountSpec(
   gapM = PANEL_LAYOUT_DEFAULTS.gapM,
 ): MountSpec {
   if (!(mount.tiltDeg > 0)) {
+    // Portrait runs the long side along the facing axis, as for a tilted panel, so tilting
+    // a flat panel later doesn't turn it.
     const flat = panelSpec(type, orientation, metresPerUnit, gapM, setbackM);
-    return { ...flat, mount: FLAT_MOUNT, facing: { axis: "v", sign: -1 }, along: flat.h, across: flat.w };
+    const onU = facing.axis === "u";
+    return { ...flat, w: onU ? flat.h : flat.w, h: onU ? flat.w : flat.h, mount: FLAT_MOUNT, facing, along: flat.h, across: flat.w };
   }
   const { along, across } = moduleSides(type, orientation, metresPerUnit);
   const foot = along * Math.cos(mount.tiltDeg * DEG);
@@ -290,13 +293,37 @@ export function panelMountOf(shape: WorkplaneShape): PanelMount {
   return { tiltDeg: clampTilt(tilt), facing: isPanelFacing(marker?.facing) ? marker!.facing! : "downslope" };
 }
 
-/** Portrait when the module's long side runs up the panel (along v for a flat box). */
-export function panelOrientationOf(shape: WorkplaneShape): PanelOrientation {
+export type RemountContext = { latitude: number; northAngleDeg: number; metresPerUnit: number };
+
+/**
+ * Portrait when the module's long side runs up the panel. For a flat box with `context`,
+ * "up" is the way it would face if tilted down the roof (toward the equator on a flat roof),
+ * snapped to the box's own sides; without it, along the box's depth.
+ */
+export function panelOrientationOf(shape: WorkplaneShape, context?: RemountContext): PanelOrientation {
   if (shape.kind === "wedge") return Math.hypot(shape.width, shape.height) >= shape.depth - 1e-9 ? "portrait" : "landscape";
-  return shape.width > shape.depth ? "landscape" : "portrait";
+  const upAlongWidth = context ? downslopeAxis(panelFrame(shape, context), context).axis === "u" : false;
+  const longAlongWidth = shape.width > shape.depth;
+  return longAlongWidth === upAlongWidth ? "portrait" : "landscape";
 }
 
-export type RemountContext = { latitude: number; northAngleDeg: number; metresPerUnit: number };
+/** The panel's own frame on the roof: origin under it, u along its X in the base plane. */
+function panelFrame(shape: WorkplaneShape, context: RemountContext): FaceFrame {
+  const pose = panelPose(shape, context.northAngleDeg);
+  const n = pose.baseNormal;
+  const standoff = PANEL_LAYOUT_DEFAULTS.standoffM / context.metresPerUnit;
+  const origin: Vec3 = [pose.baseCentre[0] - n[0] * standoff, pose.baseCentre[1] - n[1] * standoff, pose.baseCentre[2] - n[2] * standoff];
+  // The shape's X projected into the base plane (it lies there already for our own shapes).
+  const xn = dot(pose.x, n);
+  let u: Vec3 = [pose.x[0] - n[0] * xn, pose.x[1] - n[1] * xn, pose.x[2] - n[2] * xn];
+  const length = Math.hypot(u[0], u[1], u[2]);
+  u = length > 1e-9 ? [u[0] / length, u[1] / length, u[2] / length] : faceAxes(n).u;
+  return { origin, u, v: cross(n, u), normal: n };
+}
+
+function downslopeAxis(frame: FaceFrame, context: RemountContext): FacingAxis {
+  return snapToAxis(frame, facingTarget(frame.normal, "downslope", context.latitude, context.northAngleDeg));
+}
 
 /**
  * The panel rebuilt for another mount, type or orientation, its underside kept where it is
@@ -311,16 +338,8 @@ export function remountPanelShape(
   orientation: PanelOrientation,
   context: RemountContext,
 ): WorkplaneShape {
-  const pose = panelPose(shape, context.northAngleDeg);
-  const n = pose.baseNormal;
-  const standoff = PANEL_LAYOUT_DEFAULTS.standoffM / context.metresPerUnit;
-  const origin: Vec3 = [pose.baseCentre[0] - n[0] * standoff, pose.baseCentre[1] - n[1] * standoff, pose.baseCentre[2] - n[2] * standoff];
-  // The shape's X projected into the base plane (it lies there already for our own shapes).
-  const xn = dot(pose.x, n);
-  let u: Vec3 = [pose.x[0] - n[0] * xn, pose.x[1] - n[1] * xn, pose.x[2] - n[2] * xn];
-  const length = Math.hypot(u[0], u[1], u[2]);
-  u = length > 1e-9 ? [u[0] / length, u[1] / length, u[2] / length] : faceAxes(n).u;
-  const frame: FaceFrame = { origin, u, v: cross(n, u), normal: n };
+  const frame = panelFrame(shape, context);
+  const { origin, u, normal: n } = frame;
   const options: PanelShapeOptions = { id: shape.id, name: shape.name, colour: type.colour, panelTypeId: type.id, metresPerUnit: context.metresPerUnit };
 
   let built: WorkplaneShape;
@@ -328,8 +347,10 @@ export function remountPanelShape(
     const flat = panelSpec(type, orientation, context.metresPerUnit);
     // A box's depth runs along frame v; a wedge's "up the panel" runs along its X, so a
     // flattened wedge uses a frame turned a quarter so the module keeps its direction.
+    // A box keeps its frame, with portrait's long side along the side nearest down the roof.
     const boxFrame: FaceFrame = shape.kind === "wedge" ? { origin, u: frame.v, v: cross(n, frame.v), normal: n } : frame;
-    built = panelShape(boxFrame, { cu: 0, cv: 0, w: flat.w, h: flat.h }, options);
+    const swap = shape.kind !== "wedge" && downslopeAxis(frame, context).axis === "u";
+    built = panelShape(boxFrame, { cu: 0, cv: 0, w: swap ? flat.h : flat.w, h: swap ? flat.w : flat.h }, options);
   } else {
     const current = panelMountOf(shape);
     // Same facing on a wedge: keep the way it leans (the wedge faces its −X).
