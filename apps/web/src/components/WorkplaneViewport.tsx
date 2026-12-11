@@ -33,7 +33,7 @@ import {
 } from "@/lib/placementWorkplane";
 import { projectThumbnailDimensions } from "@/lib/projectThumbnail";
 import { getImportedMeshCache, prepareShapeGeometry, putGeometryOnBase, shapeGeometrySource } from "@/lib/shapeGeometry";
-import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
+import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationPendingFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
 import { interiorWorkplaneGridCoordinates, workplaneThemePalette, WORKPLANE_LINE_ELEVATION, WORKPLANE_MAJOR_GRID_INTERVAL } from "@/lib/workplaneGrid";
 import { cleanNearZero, cleanRotationDegrees, fallbackSolidColor, mirroredAxisCount, mirrorSign, preservesEdgeTreatmentSize, proportionalResizeScale, resizedImportedCoordinates, resizedImportedMeshPositions, resizedShapeSize, shapeDepth, shapeHasTaper, shapeOverallFootprintDimensions, shapeTaperDimensions, shapeTaperScaleAt, shapeWidth } from "@/lib/workplaneShapes";
 import type { SketchForgeMcpViewFace } from "@/lib/sketchforgeMcpProtocol";
@@ -2590,7 +2590,10 @@ export function WorkplaneViewport({
     // new object references even when the values are unchanged, which previously
     // caused this effect and its callback effect to update each other indefinitely.
     lastWorkspaceSettingsSyncRef.current = nextFingerprint;
-    pendingWorkspaceHydrationFingerprintRef.current = nextFingerprint;
+    pendingWorkspaceHydrationFingerprintRef.current = workspaceHydrationPendingFingerprint(
+      workplaneSettingsFingerprint(normalizeWorkspaceSettings(workspaceRef.current), normalizeSnapGrid(snapRef.current, DEFAULT_SNAP_GRID)),
+      nextFingerprint,
+    );
     snapRef.current = nextSnap;
     workspaceRef.current = nextWorkspace;
     if (threeRef.current) {

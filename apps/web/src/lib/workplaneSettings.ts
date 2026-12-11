@@ -181,6 +181,16 @@ export function workplaneSettingsFingerprint(workspace: WorkplaneWorkspaceSettin
   return JSON.stringify({ workspace, snapGrid });
 }
 
+/**
+ * Fingerprint to hold back after hydrating settings from props, or null when the
+ * hydration leaves the current settings unchanged. An unchanged hydration causes no
+ * re-render, so nothing would ever clear a pending fingerprint, and the user's next
+ * edit would be swallowed by `workspaceHydrationSyncDecision`.
+ */
+export function workspaceHydrationPendingFingerprint(currentFingerprint: string, hydratedFingerprint: string) {
+  return currentFingerprint === hydratedFingerprint ? null : hydratedFingerprint;
+}
+
 export function workspaceHydrationSyncDecision(pendingFingerprint: string | null, currentFingerprint: string) {
   if (pendingFingerprint === null) {
     return { shouldSync: true, pendingFingerprint: null };

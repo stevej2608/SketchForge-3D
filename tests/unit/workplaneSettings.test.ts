@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import { displayToMillimeters, formatMeasurementNumber, lengthDisplayUnit, millimetersToDisplay, normalizeScaleForUnits, parseMeasurementInput, scaleOptionsForUnits } from "@/lib/measurementUnits";
-import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
+import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationPendingFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
 
 describe("workplane settings helpers", () => {
   it("accepts known snap grid values and falls back for unknown values", () => {
@@ -170,5 +170,19 @@ describe("workplane settings helpers", () => {
     expect(hydratedCommit).toEqual({ shouldSync: false, pendingFingerprint: null });
 
     expect(workspaceHydrationSyncDecision(hydratedCommit.pendingFingerprint, projectTwo).shouldSync).toBe(true);
+  });
+
+  it("does not hold back the next edit after a hydration that changed nothing", () => {
+    const current = workplaneSettingsFingerprint(DEFAULT_WORKPLANE_WORKSPACE, "1.0 mm");
+    const edited = workplaneSettingsFingerprint({ ...DEFAULT_WORKPLANE_WORKSPACE, showShadows: !DEFAULT_WORKPLANE_WORKSPACE.showShadows }, "1.0 mm");
+
+    // Parent echoes back the same settings: no re-render follows, so nothing must stay pending.
+    const pending = workspaceHydrationPendingFingerprint(current, current);
+    expect(pending).toBeNull();
+    expect(workspaceHydrationSyncDecision(pending, edited).shouldSync).toBe(true);
+
+    // A real change (e.g. switching projects) still holds back the stale commit.
+    const otherProject = workplaneSettingsFingerprint(DEFAULT_WORKPLANE_WORKSPACE, "0.5 mm");
+    expect(workspaceHydrationPendingFingerprint(current, otherProject)).toBe(otherProject);
   });
 });
