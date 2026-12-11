@@ -9283,7 +9283,12 @@ export function SketchForgeEditor({
       </div>
       {/* SOLAR: solar planner overlays (3D view only) */}
       {solarMode && !(toolbarMode === "sketch" && sketchActive) ? (
-        <SolarMode workspace={workspaceSettings} onSunChange={setSolarSun} onClose={() => setSolarMode(false)} />
+        <SolarMode
+          workspace={workspaceSettings}
+          onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
+          onSunChange={setSolarSun}
+          onClose={() => setSolarMode(false)}
+        />
       ) : null}
       {edgeModifier ? (
         <EdgeModifierPanel

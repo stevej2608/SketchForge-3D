@@ -1,11 +1,12 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Copy, Lock, Pencil, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { MONTH_NAMES, mockYieldCsv, type MockPanelType, type MockSite, type MockSurface } from "@/lib/solar/mockData";
+import { useMemo, useState, type ReactNode } from "react";
+import { MONTH_NAMES, mockYieldCsv, type MockPanelType, type MockSurface } from "@/lib/solar/mockData";
+import { timeZoneOptions, type SolarSite } from "@/lib/solar/site";
 
 type SolarSidebarProps = {
-  site: MockSite;
+  site: SolarSite;
   scaleLabel: string;
   unitsLabel: string;
   panelTypes: MockPanelType[];
@@ -17,7 +18,7 @@ type SolarSidebarProps = {
   shadingLossPct: number;
   month: number;
   onMonthChange: (month: number) => void;
-  onSiteChange: (patch: Partial<MockSite>) => void;
+  onSiteChange: (patch: Partial<SolarSite>) => void;
   onPanelTypesChange: (types: MockPanelType[]) => void;
   onSurfacesChange: (surfaces: MockSurface[]) => void;
   onClose: () => void;
@@ -74,8 +75,12 @@ export function SolarSidebar(props: SolarSidebarProps) {
   );
 }
 
-function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: MockSite; scaleLabel: string; unitsLabel: string; onSiteChange: (patch: Partial<MockSite>) => void }) {
+function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: SolarSite; scaleLabel: string; unitsLabel: string; onSiteChange: (patch: Partial<SolarSite>) => void }) {
   const number = (value: string, fallback: number) => (Number.isFinite(Number(value)) && value.trim() !== "" ? Number(value) : fallback);
+  const zones = useMemo(() => {
+    const options = timeZoneOptions();
+    return options.includes(site.timezone) ? options : [site.timezone, ...options];
+  }, [site.timezone]);
   return (
     <div className="solar-form">
       <label>
@@ -84,11 +89,17 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Moc
       </label>
       <label>
         <span>Longitude</span>
-        <input type="number" step={0.0001} min={-180} max={180} value={site.longitude} onChange={(event) => onSiteChange({ longitude: number(event.target.value, site.longitude) })} />
+        <input type="number" step={0.0001} min={-180} max={180} value={site.longitude} onChange={(event) => onSiteChange({ longitude: Math.max(-180, Math.min(180, number(event.target.value, site.longitude))) })} />
       </label>
       <label>
         <span>Time zone</span>
-        <input type="text" value={site.timezone} readOnly />
+        <select value={site.timezone} onChange={(event) => onSiteChange({ timezone: event.target.value })}>
+          {zones.map((zone) => (
+            <option key={zone} value={zone}>
+              {zone}
+            </option>
+          ))}
+        </select>
       </label>
       <label className="solar-north-field">
         <span>North angle</span>
@@ -98,7 +109,7 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Moc
             <circle r="8" />
             <path d="M0,-7 L3,3 L0,1 L-3,3 Z" />
           </svg>
-          {site.northAngleDeg}°
+          {Math.round(site.northAngleDeg)}°
         </span>
       </label>
       <p className="solar-hint">Clockwise from the model's back (−Z) to true north.</p>

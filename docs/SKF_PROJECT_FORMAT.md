@@ -35,6 +35,21 @@ project.skf
 - `exactCad`: objects with exact B-Rep or imported STEP sources
 - `editor`: workspace dimensions, units, snap grid, and selected workplane elevation
 
+### Optional solar site (`editor.workspace.site`)
+
+`editor.workspace` may carry an optional `site` block for the solar planner:
+
+```json
+"site": { "name": "Home", "latitude": 51.5072, "longitude": -0.1276, "timezone": "Europe/London", "northAngleDeg": 0 }
+```
+
+- `latitude` (−90 to 90, north positive) and `longitude` (−180 to 180, east positive) are required; without both the block is dropped on import.
+- `timezone` is an IANA zone name; an unknown zone falls back to `Europe/London`.
+- `northAngleDeg` is the clockwise angle from the model's back (−Z) to true north, wrapped to 0–360.
+- The real-world scale is not stored here; it comes from the workspace `scale`.
+
+The block is omitted when no site is set, so projects without one are unchanged and older readers ignore it. It does not change the format version.
+
 Object nodes keep stable SketchForge object IDs. Groups refer to child node IDs instead of array positions. Fillet/chamfer history refers to explicit “before” nodes. Feature dependencies are explicit and checked for cycles.
 
 Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version remains in the shape definition. Each distinct edge array is stored once, including references from groups and reversible edge-treatment history. Mesh coordinate arrays, B-Rep strings, and image data URLs are encoded and hashed once per immutable resource. Weak caches and a bounded text cache reuse this work on subsequent saves. Import restores shared mesh and edge objects across undo states. Long node traversals yield to the event loop between batches.
@@ -49,6 +64,7 @@ Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version
 - Exact imported STEP data, current exact CAD B-Rep, display edges, chamfer/fillet settings, and reversible edge-treatment history
 - Undo and redo states according to the export choice: Unlimited, 100, 50, or 30 recent actions. Unlimited means every state still retained by the editor, including available redo states.
 - Workspace units, grid/snap settings, dimensions, and active offset workplane
+- The optional solar site location (latitude, longitude, time zone, north angle)
 
 Native primitives are regenerated from definitions and do not receive mesh assets. Source-backed STL, SVG, and STEP objects are regenerated from their original asset. Derived mesh assets are written only when the current editor has genuinely baked geometry (for example a boolean or edge treatment), or when an older local project no longer has its original imported source.
 

@@ -8,23 +8,6 @@ export const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Au
 /** Day of year used for each month (the 15th). */
 const MID_MONTH_DAY = [15, 46, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349];
 
-export type MockSite = {
-  name: string;
-  latitude: number;
-  longitude: number;
-  timezone: string;
-  /** Clockwise angle from the model's −Z axis ("back") to true north. */
-  northAngleDeg: number;
-};
-
-export const MOCK_SITE: MockSite = {
-  name: "London (generic)",
-  latitude: 51.5072,
-  longitude: -0.1276,
-  timezone: "Europe/London",
-  northAngleDeg: 0,
-};
-
 export type MockPanelType = {
   id: string;
   name: string;

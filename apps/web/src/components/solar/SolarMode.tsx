@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   MOCK_MONTHLY_KWH,
   MOCK_PANEL_TYPES,
-  MOCK_SITE,
   MOCK_SURFACES,
   mockDayLength,
   mockSunDirectionScene,
@@ -13,9 +12,9 @@ import {
   mockSystemKwp,
   mockYieldSummary,
   type MockPanelType,
-  type MockSite,
   type MockSurface,
 } from "@/lib/solar/mockData";
+import { DEFAULT_SOLAR_SITE, patchSolarSite, type SolarSite } from "@/lib/solar/site";
 import type { WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import { SolarSidebar } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
@@ -30,14 +29,17 @@ export type SolarSunLight = {
 
 type SolarModeProps = {
   workspace: WorkplaneWorkspaceSettings;
+  /** Persists a new site into the project's workspace settings. */
+  onSiteChange: (site: SolarSite) => void;
   onSunChange: (sun: SolarSunLight) => void;
   onClose: () => void;
 };
 
 const BASE_KWP = mockSystemKwp(MOCK_SURFACES, MOCK_PANEL_TYPES);
 
-export function SolarMode({ workspace, onSunChange, onClose }: SolarModeProps) {
-  const [site, setSite] = useState<MockSite>(MOCK_SITE);
+export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: SolarModeProps) {
+  // The site lives in the workspace settings (saved with the project and in .skf).
+  const site = workspace.site ?? DEFAULT_SOLAR_SITE;
   const [panelTypes, setPanelTypes] = useState<MockPanelType[]>(MOCK_PANEL_TYPES);
   const [surfaces, setSurfaces] = useState<MockSurface[]>(MOCK_SURFACES);
   const [month, setMonth] = useState(5);
@@ -107,7 +109,7 @@ export function SolarMode({ workspace, onSunChange, onClose }: SolarModeProps) {
         shadingLossPct={summary.shadingLossPct}
         month={month}
         onMonthChange={setMonth}
-        onSiteChange={(patch) => setSite((current) => ({ ...current, ...patch }))}
+        onSiteChange={(patch) => onSiteChange(patchSolarSite(site, patch))}
         onPanelTypesChange={setPanelTypes}
         onSurfacesChange={setSurfaces}
         onClose={onClose}

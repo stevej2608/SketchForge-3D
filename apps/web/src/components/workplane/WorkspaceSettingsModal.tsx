@@ -1,18 +1,19 @@
 "use client";
 
-import { Box as BoxIcon, ChevronDown, Grid3X3, History, Palette, RotateCcw, Ruler, X } from "lucide-react";
+import { Box as BoxIcon, ChevronDown, Grid3X3, History, MapPin, Palette, RotateCcw, Ruler, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HexColorInput, HexColorPicker } from "react-colorful";
 import { APP_THEME_OPTIONS, type AppThemePreference } from "@/lib/appTheme";
 import { gearCenterHoleLimits, gearToothPitch } from "@/lib/gearGeometry";
 import { normalizeScaleForUnits, parseMeasurementInput, scaleOptionsForUnits, WORKSPACE_UNIT_OPTIONS } from "@/lib/measurementUnits";
+import { DEFAULT_SOLAR_SITE, patchSolarSite, timeZoneOptions, type SolarSite } from "@/lib/solar/site";
 import { shapeAssetDefaultDimensions, shapeAssetSpecialDefaults, toolbarShapeAssets } from "@/lib/shapeCatalog";
 import { DEFAULT_WORKPLANE_WORKSPACE, MAX_CUSTOM_SHAPE_DIMENSION, MAX_HIGH_RESOLUTION_SIDES, MIN_CUSTOM_SHAPE_DIMENSION } from "@/lib/workplaneSettings";
 import type { GearType, GridSize, ShapeCustomization, ShapeKind, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 
 type WorkspaceSettings = WorkplaneWorkspaceSettings;
-type WorkspaceSettingsSection = "appearance" | "measurement" | "workplane" | "shapes" | "history";
+type WorkspaceSettingsSection = "appearance" | "measurement" | "workplane" | "shapes" | "history" | "site";
 
 const GRID_SIZES: GridSize[] = ["Off", "0.1 mm", "0.25 mm", "0.5 mm", "1.0 mm", "2.0 mm", "5.0 mm", "Brick"];
 const MIN_WORKSPACE_SIZE = 60;
@@ -305,6 +306,11 @@ export function WorkspaceSettingsModal({
             <button className={activeSection === "history" ? "active" : ""} aria-current={activeSection === "history" ? "page" : undefined} onClick={() => setActiveSection("history")}>
               <History size={18} />
               <span>History</span>
+            </button>
+            {/* SOLAR: site location for the solar planner */}
+            <button className={activeSection === "site" ? "active" : ""} aria-current={activeSection === "site" ? "page" : undefined} onClick={() => setActiveSection("site")}>
+              <MapPin size={18} />
+              <span>Site</span>
             </button>
           </nav>
 
@@ -657,6 +663,10 @@ export function WorkspaceSettingsModal({
                   </div>
                 </>
               ) : null}
+
+              {activeSection === "site" ? (
+                <SiteSettings site={workspace.site} scaleLabel={scaleValue} onChange={(site) => patchWorkspace({ site })} />
+              ) : null}
             </div>
 
             <div className="workspace-modal-footer">
@@ -933,5 +943,81 @@ function WorkspaceSelect({
         ))}
       </select>
     </label>
+  );
+}
+
+// SOLAR: site location (latitude, longitude, time zone, north) for the solar planner.
+function SiteSettings({ site, scaleLabel, onChange }: { site: SolarSite | undefined; scaleLabel: string; onChange: (site: SolarSite | undefined) => void }) {
+  const current = site ?? DEFAULT_SOLAR_SITE;
+  const [drafts, setDrafts] = useState(() => ({ latitude: String(current.latitude), longitude: String(current.longitude), north: String(current.northAngleDeg) }));
+  useEffect(() => {
+    setDrafts({ latitude: String(current.latitude), longitude: String(current.longitude), north: String(current.northAngleDeg) });
+  }, [current.latitude, current.longitude, current.northAngleDeg]);
+  const zones = timeZoneOptions();
+  const zoneOptions = zones.includes(current.timezone) ? zones : [current.timezone, ...zones];
+  const patch = (next: Partial<SolarSite>) => onChange(patchSolarSite(current, next));
+  const commitNumber = (field: "latitude" | "longitude" | "north", raw: string) => {
+    const value = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(value)) {
+      setDrafts({ latitude: String(current.latitude), longitude: String(current.longitude), north: String(current.northAngleDeg) });
+      return;
+    }
+    patch(field === "north" ? { northAngleDeg: value } : { [field]: value });
+  };
+  const numberField = (field: "latitude" | "longitude" | "north", label: string, min: number, max: number, step: number) => (
+    <label className="workspace-history-custom">
+      <span>{label}</span>
+      <input
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={drafts[field]}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          setDrafts((previous) => ({ ...previous, [field]: value }));
+        }}
+        onBlur={(event) => commitNumber(field, event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+  return (
+    <>
+      <div className="workspace-section-heading">
+        <strong>Site</strong>
+        <span>Where the model is on Earth and which way it faces. Used by the solar planner and saved with this project.</span>
+      </div>
+      <WorkspaceToggle
+        label="Set a site location"
+        description={site ? undefined : `Without one, the solar planner uses ${DEFAULT_SOLAR_SITE.name}.`}
+        checked={Boolean(site)}
+        onChange={(enabled) => onChange(enabled ? current : undefined)}
+      />
+      {site ? (
+        <>
+          <label className="workspace-history-custom">
+            <span>Name</span>
+            <input type="text" maxLength={80} value={site.name} placeholder="e.g. Home" onChange={(event) => patch({ name: event.currentTarget.value })} />
+          </label>
+          {numberField("latitude", "Latitude (°, north +)", -90, 90, 0.0001)}
+          {numberField("longitude", "Longitude (°, east +)", -180, 180, 0.0001)}
+          <label className="workspace-select">
+            <span>Time zone</span>
+            <select value={site.timezone} onChange={(event) => patch({ timezone: event.currentTarget.value })}>
+              {zoneOptions.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </select>
+          </label>
+          {numberField("north", "North angle (°)", 0, 359.9, 1)}
+          <p className="workspace-history-note">North angle is measured clockwise from the model's back (−Z) to true north. Real-world size comes from the Measurement scale ({scaleLabel}).</p>
+        </>
+      ) : null}
+    </>
   );
 }

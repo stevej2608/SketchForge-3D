@@ -634,4 +634,15 @@ describe("SketchForge .skf project packages", () => {
     files[asset.path][20] ^= 0xff;
     await expect(importSkfProject(zipSync(files))).rejects.toThrow("integrity check");
   });
+
+  it("round-trips the optional solar site block and stays compatible without it", async () => {
+    const site = { name: "Home", latitude: 53.48, longitude: -2.24, timezone: "Europe/London", northAngleDeg: 30 };
+    const exported = await exportSkfProject(input([], { workspace: { ...DEFAULT_WORKPLANE_WORKSPACE, site } }));
+    expect(packageDocument(exported).document.editor.workspace.site).toEqual(site);
+    expect((await importSkfProject(exported)).workspace.site).toEqual(site);
+
+    const withoutSite = await exportSkfProject(input([]));
+    expect("site" in packageDocument(withoutSite).document.editor.workspace).toBe(false);
+    expect((await importSkfProject(withoutSite)).workspace.site).toBeUndefined();
+  });
 });

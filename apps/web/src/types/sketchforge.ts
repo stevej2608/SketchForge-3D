@@ -1,3 +1,4 @@
+import type { SolarSite } from "@/lib/solar/site";
 export type ShapeKind =
   | "box"
   | "cylinder"
@@ -86,6 +87,8 @@ export type WorkplaneWorkspaceSettings = {
   accuracy: MeasurementAccuracy;
   historyLimit: HistoryRetentionLimit;
   shapeCustomizations: ShapeCustomizationMap;
+  /** SOLAR: optional site location for the solar planner (absent until the user sets one). */
+  site?: SolarSite;
 };
 
 export type AlignAxis = "x" | "y" | "z";
