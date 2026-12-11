@@ -2,6 +2,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { importSkfProject } from "@/lib/skfProject";
+import { buildShapeWorldGeometry } from "@/lib/shapeGeometry";
+import { findRoofFaces } from "@/lib/solar/planarFaces";
 
 // Checks the solar test fixtures in tests/fixtures/solar (see its README.md).
 // Every model in models/models.json must load; any non-null `expect` field is verified.
@@ -46,7 +48,7 @@ describe.each(manifest.models)("solar fixture model $id", (model) => {
     const project = await importSkfProject(new Uint8Array(readFileSync(file)));
     expect(project.shapes.length).toBeGreaterThan(0);
 
-    const { shapeCount, triangleCount, sizeUnits } = model.expect;
+    const { shapeCount, triangleCount, sizeUnits, roofFaceCount } = model.expect;
     if (shapeCount != null) expect(project.shapes.length).toBe(shapeCount);
     if (triangleCount != null) {
       const total = project.shapes.reduce((sum, shape) => sum + (shape.importedMesh?.triangleCount ?? 0), 0);
@@ -57,6 +59,15 @@ describe.each(manifest.models)("solar fixture model $id", (model) => {
       expect(shape.width).toBeCloseTo(sizeUnits.width, 1);
       expect(shape.depth).toBeCloseTo(sizeUnits.depth, 1);
       expect(shape.height).toBeCloseTo(sizeUnits.height, 1);
+    }
+    if (roofFaceCount != null) {
+      const count = project.shapes.reduce((sum, shape) => {
+        const geometry = buildShapeWorldGeometry(shape);
+        const faces = findRoofFaces(geometry.getAttribute("position").array, { metresPerUnit: model.metresPerUnit });
+        geometry.dispose();
+        return sum + faces.length;
+      }, 0);
+      expect(count).toBe(roofFaceCount);
     }
   });
 });

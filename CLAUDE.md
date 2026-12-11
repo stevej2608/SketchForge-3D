@@ -14,7 +14,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 2c. Phase 1: solar engine in `lib/solar/` (sun position, irradiance, climate, yield) + tests
 - [x] 3. Phase 2: site settings (lat/long, timezone, north) in project + `.skf`
 - [x] 4. Phase 3: real sun view, with the mock time bar and sun path wired to the engine
-- [ ] 5. Phase 4: `planarFaces.ts` (group mesh into roof faces) + tests
+- [x] 5. Phase 4: `planarFaces.ts` (group mesh into roof faces) + tests
 - [ ] 6. Phase 4: shading worker + heat map + monthly kWh/m²
 - [ ] 7. Phase 5: panel type library (clone / rename / edit)
 - [ ] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
