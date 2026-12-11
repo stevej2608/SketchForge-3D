@@ -4074,6 +4074,20 @@ button {
   pointer-events: auto;
 }
 
+.view-cube {
+  cursor: grab;
+  touch-action: none;
+}
+
+.view-cube.dragging,
+.view-cube.dragging .cube-face {
+  cursor: grabbing;
+}
+
+.view-cube.dragging .view-cube-inner {
+  transition: none;
+}
+
 .view-cube-inner {
   position: relative;
   width: 58px;

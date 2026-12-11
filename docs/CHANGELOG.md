@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.9+solar.2 (solar fork)
+
+- Dragging the view cube now orbits the camera. Clicking a face still snaps to that view.
+
 ## 1.0.9+solar.1 (solar fork)
 
 Solar fork release, built on upstream 1.0.9 plus the upstream changes under Unreleased below. The `+solar.N` suffix is ignored by the update checker, so upstream releases still show as updates.

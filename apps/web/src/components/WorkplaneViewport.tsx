@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, Home, Minus, MousePointer2, PanelsTopLeft, Plus, Ruler, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type DragEvent, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent, type SetStateAction, type WheelEvent as ReactWheelEvent } from "react";
 import * as THREE from "three";
 import { Brush, Evaluator, HOLLOW_INTERSECTION } from "three-bvh-csg";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
@@ -71,6 +71,7 @@ import { applySolarHeatMap, type SolarHeatMap } from "@/components/solar/solarHe
 import { applySolarCompass, type SolarCompass } from "@/components/solar/solarCompass";
 import { applySolarPanelPreview } from "@/components/solar/solarPanelPreview";
 import type { SolarPlaceController, SolarPointerEvent } from "@/components/solar/panelPlacer";
+import { orbitViewCubeOffset, VIEW_CUBE_DRAG_THRESHOLD_PX } from "@/lib/viewCubeOrbit";
 
 const WORKPLANE_WIDTH = 200;
 const WORKPLANE_DEPTH = 140;
@@ -4773,6 +4774,58 @@ export function WorkplaneViewport({
     syncViewCube(state, viewCubeRef.current);
   }, []);
 
+  // Drag on the view cube orbits the camera; a press that doesn't move still clicks a face.
+  const viewCubeDragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean } | null>(null);
+  const viewCubeSuppressClickRef = useRef(false);
+
+  const onViewCubePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    if (event.button !== 0) return;
+    viewCubeSuppressClickRef.current = false;
+    viewCubeDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false };
+  }, []);
+
+  const onViewCubePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = viewCubeDragRef.current;
+    const state = threeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !state) return;
+    if (!drag.dragging) {
+      if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < VIEW_CUBE_DRAG_THRESHOLD_PX) return;
+      drag.dragging = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.currentTarget.classList.add("dragging");
+    }
+    const dx = event.clientX - drag.lastX;
+    const dy = event.clientY - drag.lastY;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    const offset = orbitViewCubeOffset(state.camera.position.clone().sub(state.controls.target), dx, dy);
+    state.camera.up.set(0, 1, 0);
+    state.camera.position.copy(state.controls.target).add(new THREE.Vector3(offset.x, offset.y, offset.z));
+    state.camera.lookAt(state.controls.target);
+    state.controls.update();
+    state.needsRender = true;
+    syncViewCube(state, viewCubeRef.current);
+  }, []);
+
+  const onViewCubePointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = viewCubeDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    viewCubeDragRef.current = null;
+    if (drag.dragging) {
+      viewCubeSuppressClickRef.current = true;
+      event.currentTarget.classList.remove("dragging");
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }, []);
+
+  const onViewCubeClickCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!viewCubeSuppressClickRef.current) return;
+    viewCubeSuppressClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, []);
+
   const zoomCamera = useCallback((scale: number) => {
     const state = threeRef.current;
     if (!state) {
@@ -5124,7 +5177,16 @@ export function WorkplaneViewport({
 
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>
-      <div className="view-cube" aria-label="View orientation cube" onPointerDown={(event) => event.stopPropagation()}>
+      <div
+        className="view-cube"
+        aria-label="View orientation cube (drag to orbit)"
+        title="Drag to orbit, click a face to snap"
+        onPointerDown={onViewCubePointerDown}
+        onPointerMove={onViewCubePointerMove}
+        onPointerUp={onViewCubePointerEnd}
+        onPointerCancel={onViewCubePointerEnd}
+        onClickCapture={onViewCubeClickCapture}
+      >
         <div className="view-cube-inner" ref={viewCubeRef}>
           <button type="button" className="cube-face cube-top" aria-label="Bottom view" aria-keyshortcuts="6" title="Bottom view (6)" onClick={() => setViewCubeFace("bottom")}>BOTTOM</button>
           <button type="button" className="cube-face cube-bottom" aria-label="Top view" aria-keyshortcuts="5" title="Top view (5)" onClick={() => setViewCubeFace("top")}>TOP</button>
