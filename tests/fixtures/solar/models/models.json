@@ -13,7 +13,7 @@
         "shapeCount": 1,
         "triangleCount": 5808,
         "sizeUnits": { "width": 204.7, "depth": 335.02, "height": 79.9 },
-        "roofFaceCount": null
+        "roofFaceCount": 9
       },
       "notes": "Scale assumed from proportions (~20 x 33 m plot, 8 m ridge); confirm by measuring a known length. North direction not yet defined."
     }
