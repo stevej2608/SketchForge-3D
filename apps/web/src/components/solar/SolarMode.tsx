@@ -6,15 +6,13 @@ import {
   MOCK_MONTHLY_KWH,
   MOCK_PANEL_TYPES,
   MOCK_SURFACES,
-  mockDayLength,
-  mockSunDirectionScene,
-  mockSunPosition,
   mockSystemKwp,
   mockYieldSummary,
   type MockPanelType,
   type MockSurface,
 } from "@/lib/solar/mockData";
 import { DEFAULT_SOLAR_SITE, patchSolarSite, type SolarSite } from "@/lib/solar/site";
+import { sunAtClock, sunDirectionScene, sunPathForMonth, sunriseSunset } from "@/lib/solar/sunView";
 import type { WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import { SolarSidebar } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
@@ -47,11 +45,18 @@ export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: Sol
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
 
-  const { sunrise, sunset } = mockDayLength(site.latitude, month);
-  const sun = useMemo(() => mockSunPosition(site.latitude, month, hour), [site.latitude, month, hour]);
+  // Sun from the NOAA engine for the 15th of the month this year, at local clock time.
+  const [year] = useState(() => new Date().getFullYear());
+  const { latitude, longitude, timezone } = site;
+  const location = useMemo(() => ({ latitude, longitude, timezone }), [latitude, longitude, timezone]);
+  const { sunrise, sunset } = useMemo(() => sunriseSunset(location, year, month), [location, year, month]);
+  const sun = useMemo(() => sunAtClock(location, year, month, hour), [location, year, month, hour]);
+  const path = useMemo(() => sunPathForMonth(location, year, month), [location, year, month]);
+  const summerPath = useMemo(() => sunPathForMonth(location, year, 5), [location, year]);
+  const winterPath = useMemo(() => sunPathForMonth(location, year, 11), [location, year]);
 
   useEffect(() => {
-    onSunChange({ direction: mockSunDirectionScene(sun, site.northAngleDeg), altitudeDeg: sun.altitudeDeg });
+    onSunChange({ direction: sunDirectionScene(sun, site.northAngleDeg), altitudeDeg: sun.altitudeDeg });
   }, [sun, site.northAngleDeg, onSunChange]);
 
   // Playback: advance the clock in daylight only, looping sunset back to sunrise.
@@ -83,7 +88,7 @@ export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: Sol
 
   return (
     <div className="solar-mode">
-      <SunOverlay latitude={site.latitude} month={month} hour={hour} sun={sun} northAngleDeg={site.northAngleDeg} />
+      <SunOverlay hour={hour} sun={sun} path={path} summerPath={summerPath} winterPath={winterPath} northAngleDeg={site.northAngleDeg} />
       <SolarTimeBar
         month={month}
         hour={hour}

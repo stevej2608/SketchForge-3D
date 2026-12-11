@@ -1,12 +1,14 @@
 "use client";
 
-import { formatClock, mockSunPath, type MockSunPosition } from "@/lib/solar/mockData";
+import { formatClock, type SunPathPoint, type SunViewPosition } from "@/lib/solar/sunView";
 
 type SunOverlayProps = {
-  latitude: number;
-  month: number;
   hour: number;
-  sun: MockSunPosition;
+  sun: SunViewPosition;
+  /** The selected month's sun path, plus the June and December paths drawn faintly. */
+  path: SunPathPoint[];
+  summerPath: SunPathPoint[];
+  winterPath: SunPathPoint[];
   northAngleDeg: number;
 };
 
@@ -21,7 +23,7 @@ function skyPoint(altitudeDeg: number, azimuthDeg: number) {
   return { x: CENTER + r * Math.sin(a), y: CENTER - r * Math.cos(a) };
 }
 
-function pathFor(points: MockSunPosition[]) {
+function pathFor(points: SunViewPosition[]) {
   return points
     .map((point, index) => {
       const { x, y } = skyPoint(point.altitudeDeg, point.azimuthDeg);
@@ -30,10 +32,7 @@ function pathFor(points: MockSunPosition[]) {
     .join(" ");
 }
 
-export function SunOverlay({ latitude, month, hour, sun, northAngleDeg }: SunOverlayProps) {
-  const path = mockSunPath(latitude, month);
-  const summer = mockSunPath(latitude, 5);
-  const winter = mockSunPath(latitude, 11);
+export function SunOverlay({ hour, sun, path, summerPath: summer, winterPath: winter, northAngleDeg }: SunOverlayProps) {
   const hourMarks = path.filter((point) => Math.abs(point.hour - Math.round(point.hour)) < 1e-6 && point.altitudeDeg > 2);
   const sunPoint = skyPoint(sun.altitudeDeg, sun.azimuthDeg);
   const sunUp = sun.altitudeDeg > 0;

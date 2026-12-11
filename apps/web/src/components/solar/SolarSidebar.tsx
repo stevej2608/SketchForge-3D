@@ -2,7 +2,8 @@
 
 import { ChevronDown, ChevronRight, Copy, Lock, Pencil, Trash2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { MONTH_NAMES, mockYieldCsv, type MockPanelType, type MockSurface } from "@/lib/solar/mockData";
+import { mockYieldCsv, type MockPanelType, type MockSurface } from "@/lib/solar/mockData";
+import { MONTH_NAMES } from "@/lib/solar/sunView";
 import { timeZoneOptions, type SolarSite } from "@/lib/solar/site";
 
 type SolarSidebarProps = {
@@ -51,7 +52,7 @@ export function SolarSidebar(props: SolarSidebarProps) {
       <header className="solar-sidebar-header">
         <div>
           <strong>Solar planner</strong>
-          <span>Mock-up · fake numbers</span>
+          <span>Real sun · panel and yield figures are placeholders</span>
         </div>
         <button type="button" aria-label="Close solar mode" title="Close solar mode" onClick={props.onClose}>
           <X size={16} />

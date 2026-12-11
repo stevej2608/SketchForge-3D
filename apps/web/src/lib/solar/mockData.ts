@@ -1,12 +1,8 @@
-// Phase M mock-up data. Every number the solar UI shows comes from this file, so
-// phase 3 / 5 can swap it for the real engine (`@/lib/solar`) in one place.
-// The sun position here is a rough textbook approximation (clock time = solar
-// time, no equation of time); it is only good enough to make shadows move.
+// Phase M mock-up data for the parts of the solar UI the engine doesn't drive yet
+// (panel types, surfaces, yield). Phases 4–5 replace these. The sun position,
+// day length and sun path come from the real engine (`sunView.ts`) since phase 3.
 
-export const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-
-/** Day of year used for each month (the 15th). */
-const MID_MONTH_DAY = [15, 46, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349];
+import { MONTH_NAMES } from "./sunView";
 
 export type MockPanelType = {
   id: string;
@@ -73,64 +69,4 @@ export function mockYieldSummary(monthlyKwh: number[], kWp: number) {
 
 export function mockYieldCsv(monthlyKwh: number[]) {
   return ["month,kwh", ...monthlyKwh.map((kwh, index) => `${MONTH_NAMES[index]},${kwh}`)].join("\n");
-}
-
-const DEG = Math.PI / 180;
-
-function declinationRad(month: number) {
-  const day = MID_MONTH_DAY[((month % 12) + 12) % 12];
-  return 23.44 * DEG * Math.sin((2 * Math.PI * (284 + day)) / 365);
-}
-
-export type MockSunPosition = {
-  /** Degrees above the horizon (negative = below). */
-  altitudeDeg: number;
-  /** Clockwise from true north. */
-  azimuthDeg: number;
-};
-
-/** Approximate sun position. `month` 0–11, `hour` local clock hours 0–24. */
-export function mockSunPosition(latitudeDeg: number, month: number, hour: number): MockSunPosition {
-  const lat = latitudeDeg * DEG;
-  const decl = declinationRad(month);
-  const hourAngle = (hour - 12) * 15 * DEG;
-  const sinAlt = Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(hourAngle);
-  const altitude = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
-  const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)) + Math.PI;
-  return { altitudeDeg: altitude / DEG, azimuthDeg: ((azimuth / DEG) % 360 + 360) % 360 };
-}
-
-/** Approximate sunrise/sunset clock hours for the month (polar day/night clamp to 0/24 or 12/12). */
-export function mockDayLength(latitudeDeg: number, month: number) {
-  const cosH0 = -Math.tan(latitudeDeg * DEG) * Math.tan(declinationRad(month));
-  if (cosH0 <= -1) return { sunrise: 0, sunset: 24 };
-  if (cosH0 >= 1) return { sunrise: 12, sunset: 12 };
-  const halfDayHours = Math.acos(cosH0) / DEG / 15;
-  return { sunrise: 12 - halfDayHours, sunset: 12 + halfDayHours };
-}
-
-/**
- * Unit vector toward the sun in scene space (Y up, model −Z is "back").
- * `northAngleDeg` rotates true north clockwise from −Z, seen from above.
- */
-export function mockSunDirectionScene(sun: MockSunPosition, northAngleDeg: number): [number, number, number] {
-  const alt = sun.altitudeDeg * DEG;
-  const bearing = (sun.azimuthDeg + northAngleDeg) * DEG;
-  return [Math.cos(alt) * Math.sin(bearing), Math.sin(alt), -Math.cos(alt) * Math.cos(bearing)];
-}
-
-/** Points on the month's sun path above the horizon, every `stepHours`. */
-export function mockSunPath(latitudeDeg: number, month: number, stepHours = 0.25) {
-  const points: Array<MockSunPosition & { hour: number }> = [];
-  for (let hour = 0; hour <= 24 + 1e-9; hour += stepHours) {
-    const sun = mockSunPosition(latitudeDeg, month, hour);
-    if (sun.altitudeDeg >= 0) points.push({ hour, ...sun });
-  }
-  return points;
-}
-
-export function formatClock(hour: number) {
-  const wrapped = ((hour % 24) + 24) % 24;
-  const totalMinutes = Math.round(wrapped * 60) % (24 * 60);
-  return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
 }

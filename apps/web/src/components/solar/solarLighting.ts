@@ -34,11 +34,41 @@ export function applySolarShadowToNewShape(shapeLayer: THREE.Object3D, object: T
   if (shapeLayer.userData[RECEIVE]) setSolarReceiveShadow(object, true);
 }
 
+/**
+ * The workplane base is the ground: in solar mode it catches shadows even when
+ * the workspace "show shadows" setting is off, and goes back to that setting after.
+ */
+function setGroundReceiveShadow(workplaneLayer: THREE.Object3D, receive: boolean) {
+  workplaneLayer.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh && child.name.startsWith("WorkplaneBase")) {
+      (child as THREE.Mesh).receiveShadow = receive;
+    }
+  });
+}
+
+/**
+ * Call after the viewport rebuilds the workplane (which resets shadows to the
+ * workspace setting). Keeps the sun's shadows on while solar mode is on.
+ */
+export function applySolarToWorkplane(
+  renderer: THREE.WebGLRenderer,
+  key: THREE.DirectionalLight,
+  workplaneLayer: THREE.Object3D,
+) {
+  const saved = key.userData[SAVED] as SavedLighting | undefined;
+  if (!saved) return;
+  // The rebuild just applied the current workspace setting: restore to that on exit.
+  saved.shadowsEnabled = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = true;
+  setGroundReceiveShadow(workplaneLayer, true);
+}
+
 export function applySolarSun(
   renderer: THREE.WebGLRenderer,
   key: THREE.DirectionalLight,
   hemi: THREE.HemisphereLight,
   shapeLayer: THREE.Object3D,
+  workplaneLayer: THREE.Object3D,
   sun: SolarSunLight | null,
 ) {
   const saved = key.userData[SAVED] as SavedLighting | undefined;
@@ -54,6 +84,7 @@ export function applySolarSun(
     key.shadow.bias = saved.shadowBias;
     key.shadow.normalBias = saved.shadowNormalBias;
     renderer.shadowMap.enabled = saved.shadowsEnabled;
+    setGroundReceiveShadow(workplaneLayer, saved.shadowsEnabled);
     delete key.userData[SAVED];
     shapeLayer.userData[RECEIVE] = false;
     setSolarReceiveShadow(shapeLayer, false);
@@ -76,6 +107,7 @@ export function applySolarSun(
     Object.assign(camera, { left: -SHADOW_HALF_SIZE, right: SHADOW_HALF_SIZE, top: SHADOW_HALF_SIZE, bottom: -SHADOW_HALF_SIZE, far: SUN_DISTANCE * 2.2 });
     camera.updateProjectionMatrix();
     renderer.shadowMap.enabled = true;
+    setGroundReceiveShadow(workplaneLayer, true);
     shapeLayer.userData[RECEIVE] = true;
     setSolarReceiveShadow(shapeLayer, true);
   }

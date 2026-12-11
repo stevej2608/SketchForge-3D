@@ -1,7 +1,7 @@
 "use client";
 
 import { Pause, Play } from "lucide-react";
-import { formatClock, MONTH_NAMES } from "@/lib/solar/mockData";
+import { formatClock, MONTH_NAMES, SOLAR_VIEW_DAY } from "@/lib/solar/sunView";
 
 export const SOLAR_PLAY_SPEEDS = [
   { value: 0.25, label: "15 min/s" },
@@ -82,7 +82,7 @@ export function SolarTimeBar({ month, hour, sunrise, sunset, playing, speed, onM
         </button>
         <strong className="solar-clock">
           {formatClock(hour)}
-          <small>15 {MONTH_NAMES[month]}</small>
+          <small>{SOLAR_VIEW_DAY} {MONTH_NAMES[month]}</small>
         </strong>
         <select className="solar-speed" aria-label="Playback speed" value={speed} onChange={(event) => onSpeedChange(Number(event.target.value))}>
           {SOLAR_PLAY_SPEEDS.map((option) => (

@@ -66,7 +66,7 @@ import type { AlignAxis, AlignHandleStatus, AlignTarget, GridSize, MeasurementAc
 import type { CadModifierEdge } from "@/lib/cadModifierTypes";
 // SOLAR: sun lighting for solar mode
 import type { SolarSunLight } from "@/components/solar/SolarMode";
-import { applySolarShadowToNewShape, applySolarSun } from "@/components/solar/solarLighting";
+import { applySolarShadowToNewShape, applySolarSun, applySolarToWorkplane } from "@/components/solar/solarLighting";
 
 const WORKPLANE_WIDTH = 200;
 const WORKPLANE_DEPTH = 140;
@@ -5029,7 +5029,7 @@ export function WorkplaneViewport({
   useEffect(() => {
     const state = threeRef.current;
     if (!state) return;
-    applySolarSun(state.renderer, state.keyLight, state.hemiLight, state.shapeLayer, solarSun);
+    applySolarSun(state.renderer, state.keyLight, state.hemiLight, state.shapeLayer, state.workplaneLayer, solarSun);
     state.needsRender = true;
   }, [solarSun]);
 
@@ -5639,6 +5639,7 @@ function rebuildWorkplane(
   state.workplaneLayer.quaternion.identity();
   setObjectRenderLayer(state.workplaneLayer, RENDER_LAYER_WORKPLANE);
   freezeStaticObjectMatrices(state.workplaneLayer);
+  applySolarToWorkplane(state.renderer, state.keyLight, state.workplaneLayer); // SOLAR: keep sun shadows on the ground
 }
 
 function syncWorkplaneHoverPreview(
