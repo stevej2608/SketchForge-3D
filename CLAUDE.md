@@ -16,7 +16,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 4. Phase 3: real sun view, with the mock time bar and sun path wired to the engine
 - [x] 5. Phase 4: `planarFaces.ts` (group mesh into roof faces) + tests
 - [x] 6. Phase 4: shading worker + heat map + monthly kWh/m²
-- [ ] 7. Phase 5: panel type library (clone / rename / edit)
+- [x] 7. Phase 5: panel type library (clone / rename / edit)
 - [ ] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
 - [ ] 9. Phase 5: site presets (tree, fence, chimney, optional house helper)
 - [ ] 10. Phase 6 (later): MCP solar tools, inverter/strings, seasonal trees
