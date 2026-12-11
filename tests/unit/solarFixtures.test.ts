@@ -22,6 +22,8 @@ type SolarFixtureModel = {
   northAngleDeg: number | null;
   expect: {
     shapeCount?: number | null;
+    /** Placed solar panels (shapes tagged `solarPanel`). */
+    panelCount?: number | null;
     triangleCount?: number | null;
     sizeUnits?: { width: number; depth: number; height: number } | null;
     roofFaceCount?: number | null;
@@ -48,8 +50,9 @@ describe.each(manifest.models)("solar fixture model $id", (model) => {
     const project = await importSkfProject(new Uint8Array(readFileSync(file)));
     expect(project.shapes.length).toBeGreaterThan(0);
 
-    const { shapeCount, triangleCount, sizeUnits, roofFaceCount } = model.expect;
+    const { shapeCount, panelCount, triangleCount, sizeUnits, roofFaceCount } = model.expect;
     if (shapeCount != null) expect(project.shapes.length).toBe(shapeCount);
+    if (panelCount != null) expect(project.shapes.filter((shape) => shape.solarPanel).length).toBe(panelCount);
     if (triangleCount != null) {
       const total = project.shapes.reduce((sum, shape) => sum + (shape.importedMesh?.triangleCount ?? 0), 0);
       expect(total).toBe(triangleCount);
@@ -61,7 +64,8 @@ describe.each(manifest.models)("solar fixture model $id", (model) => {
       expect(shape.height).toBeCloseTo(sizeUnits.height, 1);
     }
     if (roofFaceCount != null) {
-      const count = project.shapes.reduce((sum, shape) => {
+      // Placed panels aren't roof: the solar planner leaves them out of the analysed scene too.
+      const count = project.shapes.filter((shape) => !shape.solarPanel).reduce((sum, shape) => {
         const geometry = buildShapeWorldGeometry(shape);
         const faces = findRoofFaces(geometry.getAttribute("position").array, { metresPerUnit: model.metresPerUnit });
         geometry.dispose();

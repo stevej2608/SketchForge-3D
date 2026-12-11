@@ -12,10 +12,31 @@
       "expect": {
         "shapeCount": 1,
         "triangleCount": 5808,
-        "sizeUnits": { "width": 204.7, "depth": 335.02, "height": 79.9 },
+        "sizeUnits": {
+          "width": 204.7,
+          "depth": 335.02,
+          "height": 79.9
+        },
         "roofFaceCount": 9
       },
       "notes": "Scale assumed from proportions (~20 x 33 m plot, 8 m ridge); confirm by measuring a known length. North direction not yet defined."
+    },
+    {
+      "id": "simple-solar-with-panels",
+      "file": "simple-solar-with-panels.skf",
+      "description": "Simple Solar with 15 flat Generic 400 W panels placed (solarPanel boxes), a London site with north at 233 degrees, a saved NASA POWER climate and a saved 9-face analysis.",
+      "scale": "1:100",
+      "metresPerUnit": 0.1,
+      "scaleConfirmed": false,
+      "northAngleDeg": 233,
+      "expect": {
+        "shapeCount": 16,
+        "panelCount": 15,
+        "triangleCount": 5808,
+        "sizeUnits": null,
+        "roofFaceCount": 9
+      },
+      "notes": "Same mesh as simple-solar. North angle is the one set in the project's site settings. roofFaceCount leaves the panels out, as the solar planner does."
     }
   ]
 }

@@ -14,9 +14,10 @@ Each model is a SketchForge project exported as `.skf`. It is listed in `models/
    - `northAngleDeg`: the angle from the model's −Z axis ("back") to true north, clockwise. Leave it `null` if not decided.
    - `expect`: facts the tests can check. Use `null` for anything not yet known:
      - `shapeCount`
+     - `panelCount`: placed solar panels (shapes tagged `solarPanel`)
      - `triangleCount`: the total across shapes, for imported meshes
      - `sizeUnits`: overall width/depth/height in model units
-     - `roofFaceCount`: the number of planar roof faces a person would count, used by phase 4 `planarFaces.ts`
+     - `roofFaceCount`: the number of planar roof faces a person would count, used by phase 4 `planarFaces.ts` (placed panels are left out)
 3. Run `npm test`.
 
 Good variety to aim for:
