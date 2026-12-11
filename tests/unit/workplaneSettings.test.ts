@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkplaneWorkspaceSettings } from "@/types/sketchforge";
-import { formatMeasurementNumber, lengthDisplayUnit, millimetersToDisplay, normalizeScaleForUnits, parseMeasurementInput, scaleOptionsForUnits } from "@/lib/measurementUnits";
+import { displayToMillimeters, formatMeasurementNumber, lengthDisplayUnit, millimetersToDisplay, normalizeScaleForUnits, parseMeasurementInput, scaleOptionsForUnits } from "@/lib/measurementUnits";
 import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
 
 describe("workplane settings helpers", () => {
@@ -107,7 +107,7 @@ describe("workplane settings helpers", () => {
   });
 
   it("keeps scale options in the selected unit family", () => {
-    expect(scaleOptionsForUnits("Metric (Default)")).toEqual(["1:1 (millimeters)", "1:10 (centimeters)", "1:1000 (meters)"]);
+    expect(scaleOptionsForUnits("Metric (Default)")).toEqual(["1:1 (millimeters)", "1:10 (centimeters)", "1:100 (architectural, m)", "1:1000 (meters)"]);
     expect(normalizeScaleForUnits("Metric (Default)", "1:100 (meters)")).toBe("1:1000 (meters)");
     expect(scaleOptionsForUnits("Imperial")).toEqual(["1:1 (inches)", "1:1 (feet)"]);
     expect(normalizeScaleForUnits("Imperial", "1:100 (meters)")).toBe("1:1 (inches)");
@@ -121,6 +121,17 @@ describe("workplane settings helpers", () => {
     expect(millimetersToDisplay(20, { units: "Metric (Default)", scale: "1:100 (meters)" })).toBe(0.02);
     expect(Number(millimetersToDisplay(25.4, { units: "Imperial", scale: "1:1 (inches)" }).toFixed(4))).toBe(1);
     expect(Number(millimetersToDisplay(304.8, { units: "Imperial", scale: "1:1 (feet)" }).toFixed(4))).toBe(1);
+  });
+
+  it("shows one model millimeter as 0.1 m at the 1:100 architectural scale", () => {
+    const workspace = { units: "Metric (Default)", scale: "1:100 (architectural, m)" };
+    expect(normalizeScaleForUnits(workspace.units, workspace.scale)).toBe("1:100 (architectural, m)");
+    expect(normalizeWorkspaceSettings(workspace).scale).toBe("1:100 (architectural, m)");
+    expect(lengthDisplayUnit(workspace)).toEqual({ label: "m", millimetersPerUnit: 10 });
+    expect(millimetersToDisplay(1, workspace)).toBe(0.1);
+    expect(millimetersToDisplay(450, workspace)).toBe(45);
+    expect(displayToMillimeters(8, workspace)).toBe(80);
+    expect(normalizeScaleForUnits("Imperial", "1:100 (architectural, m)")).toBe("1:1 (inches)");
   });
 
   it("uses accuracy as display precision", () => {

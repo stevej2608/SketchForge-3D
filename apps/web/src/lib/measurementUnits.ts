@@ -13,6 +13,9 @@ type WorkspaceScaleOption = {
 const METRIC_SCALE_OPTIONS: WorkspaceScaleOption[] = [
   { label: "1:1 (millimeters)", displayLabel: "mm", millimetersPerDisplayUnit: 1 },
   { label: "1:10 (centimeters)", displayLabel: "cm", millimetersPerDisplayUnit: 10 },
+  // Architectural drawing scale: 1 model mm shows as 0.1 m, so a house fits the shape limits.
+  // Not "1:100 (meters)": that legacy label is still rewritten to "1:1000 (meters)" below.
+  { label: "1:100 (architectural, m)", displayLabel: "m", millimetersPerDisplayUnit: 10 },
   { label: "1:1000 (meters)", displayLabel: "m", millimetersPerDisplayUnit: 1000 },
 ];
 
