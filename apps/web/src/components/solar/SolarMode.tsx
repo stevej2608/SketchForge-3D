@@ -8,9 +8,10 @@ import { lengthDisplayUnit } from "@/lib/measurementUnits";
 import { PANEL_LAYOUT_DEFAULTS, fillRegion, panelShape, panelSpec, poseRectOnFrame, rectsOverlap, type PanelOrientation, type PanelRect } from "@/lib/solar/panelLayout";
 import { defaultPanelTypeId, findPanelType, panelLibrary, projectPanelTypes, type PanelType } from "@/lib/solar/panelTypes";
 import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, panelFaceIndex, placedPanels } from "@/lib/solar/panelYield";
-import { cellValues, valueRange } from "@/lib/solar/shading";
+import { analysisInputsKey, isSavableClimate, sameSavedAnalysis, savedSurfaceChoices, surfaceChoicesFromSaved, type SavedSolarAnalysis } from "@/lib/solar/projectData";
+import { cellValues, valueRange, type ShadingResult } from "@/lib/solar/shading";
 import { DEFAULT_SOLAR_SITE, metresPerModelUnit, patchSolarSite, type SolarSite } from "@/lib/solar/site";
-import { surfacesFromShading, type SolarSurface } from "@/lib/solar/surfaces";
+import { northAngleShift, surfacesFromShading, type SolarSurface } from "@/lib/solar/surfaces";
 import { sunAtClock, sunDirectionScene, sunPathForMonth, sunriseSunset } from "@/lib/solar/sunView";
 import { buildShapeWorldGeometry } from "@/lib/shapeGeometry";
 import type { WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
@@ -42,6 +43,8 @@ type SolarModeProps = {
   onSiteChange: (site: SolarSite) => void;
   /** Persists the project's own panel types (built-ins excluded) into the workspace settings. */
   onPanelTypesChange: (panelTypes: PanelType[]) => void;
+  /** Persists the fetched climate and the analysis record (fingerprint + face choices) into the workspace settings. */
+  onSolarDataChange: (patch: { solarClimate?: MonthlyClimate; solarAnalysis?: SavedSolarAnalysis }) => void;
   /** Adds, removes or updates panel shapes. */
   onShapesEdit: SolarShapesEdit;
   onSunChange: (sun: SolarSunLight) => void;
@@ -62,6 +65,10 @@ const HEAT_MAP_LIFT_M = 0.03;
 
 // NASA POWER climate per site, for this browser session (it never changes for a site).
 const climateCache = new Map<string, MonthlyClimate>();
+
+// The last finished analysis, so closing and reopening solar mode on an unchanged model
+// doesn't run the worker again. Keyed by `analysisInputsKey`.
+let lastAnalysis: { key: string; analysedAt: string; result: ShadingResult } | null = null;
 
 async function siteClimate(latitude: number, longitude: number): Promise<{ climate: MonthlyClimate; note?: string }> {
   const key = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
@@ -139,9 +146,11 @@ function downloadCsv(text: string, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
-export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onShapesEdit, onSunChange, onHeatMapChange, onCompassChange, onPlaceControllerChange, onClose }: SolarModeProps) {
+export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onSolarDataChange, onShapesEdit, onSunChange, onHeatMapChange, onCompassChange, onPlaceControllerChange, onClose }: SolarModeProps) {
   // The site lives in the workspace settings (saved with the project and in .skf).
   const site = workspace.site ?? DEFAULT_SOLAR_SITE;
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
   // Panel library: built-ins + the project's own types (workspace.panelTypes). A project
   // that has never had a library starts with the user's saved defaults.
   const [savedDefaults, setSavedDefaults] = useState<PanelType[]>(readPanelTypeDefaults);
@@ -193,17 +202,31 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
 
   // ---------------------------------------------------------------- climate
   // Fetched once per site (cached per session); the analysis and the yield share it.
-  const [climateState, setClimateState] = useState<{ climate: MonthlyClimate; note: string | null } | null>(null);
+  // A climate saved in the project is used while it matches the site, so no fetch is needed.
+  const [climateState, setClimateState] = useState<{ climate: MonthlyClimate; note: string | null } | null>(() => {
+    const saved = workspace.solarClimate;
+    return saved && climateMatchesSite(saved, latitude, longitude) ? { climate: saved, note: null } : null;
+  });
   const climateRequest = useRef<Promise<{ climate: MonthlyClimate; note: string | null }> | null>(null);
   const loadClimate = useCallback(() => {
     if (climateState && climateMatchesSite(climateState.climate, latitude, longitude)) return Promise.resolve(climateState);
+    const saved = workspaceRef.current.solarClimate;
+    if (saved && climateMatchesSite(saved, latitude, longitude)) {
+      const state = { climate: saved, note: null };
+      setClimateState(state);
+      return Promise.resolve(state);
+    }
     const request = siteClimate(latitude, longitude).then(({ climate, note }) => ({ climate, note: note ?? null }));
     climateRequest.current = request;
     request.then((state) => {
-      if (climateRequest.current === request) setClimateState(state);
+      if (climateRequest.current !== request) return;
+      setClimateState(state);
+      if (isSavableClimate(state.climate) && JSON.stringify(workspaceRef.current.solarClimate) !== JSON.stringify(state.climate)) {
+        onSolarDataChange({ solarClimate: state.climate });
+      }
     });
     return request;
-  }, [climateState, latitude, longitude]);
+  }, [climateState, latitude, longitude, onSolarDataChange]);
   useEffect(() => {
     void loadClimate();
     // Only when the site moves; loadClimate itself changes once the climate arrives.
@@ -224,26 +247,96 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
   const surfacesRef = useRef(surfaces);
   surfacesRef.current = surfaces;
 
-  const analyse = useCallback(async () => {
+  // Fingerprint and time of the analysis being run or shown, and the note shown when a
+  // saved analysis was re-run on a changed model.
+  type AnalysisRun = { key: string; analysedAt: string; northAngleDeg: number };
+  const runRef = useRef<AnalysisRun | null>(null);
+  const [surfacesSource, setSurfacesSource] = useState<AnalysisRun | null>(null);
+  const surfacesSourceRef = useRef(surfacesSource);
+  surfacesSourceRef.current = surfacesSource;
+  const [restoreNote, setRestoreNote] = useState<string | null>(null);
+
+  const analyse = useCallback(async (mode: "user" | "restore" = "user") => {
     const inputs = { shapes: buildingShapes, latitude, longitude, northAngleDeg: site.northAngleDeg, metresPerUnit };
+    if (mode === "user") setRestoreNote(null);
     shading.setLabel("Getting climate data…");
     const { climate: analysisClimate } = await loadClimate();
     const positions = scenePositions(shapes);
     if (positions.length === 0) {
-      shading.fail("Nothing to analyse: add or show a model first.");
+      if (mode === "restore") shading.reset();
+      else shading.fail("Nothing to analyse: add or show a model first.");
       return;
     }
+    const key = analysisInputsKey({
+      positions,
+      latitude,
+      longitude,
+      northAngleDeg: site.northAngleDeg,
+      metresPerUnit,
+      cellSizeM: CELL_SIZE_M,
+      stepMinutes: SUN_STEP_MINUTES,
+      climate: analysisClimate,
+    });
+    if (mode === "restore") {
+      const saved = workspaceRef.current.solarAnalysis;
+      setRestoreNote(
+        saved && saved.inputsKey !== key
+          ? "The model, site or climate has changed since this analysis was saved, so it was re-run. Face names and ticks were kept on faces with the same tilt, direction and area: check them."
+          : null,
+      );
+    }
     setAnalysisInputs(inputs);
+    if (lastAnalysis?.key === key) {
+      runRef.current = { key, analysedAt: lastAnalysis.analysedAt, northAngleDeg: site.northAngleDeg };
+      shading.restore(lastAnalysis.result);
+      return;
+    }
+    runRef.current = { key, analysedAt: "", northAngleDeg: site.northAngleDeg };
     shading.run(positions, analysisClimate, { metresPerUnit, northAngleDeg: site.northAngleDeg, cellSizeM: CELL_SIZE_M, maxCellsPerFace: 4000 }, SUN_STEP_MINUTES);
   }, [buildingShapes, shapes, latitude, longitude, site.northAngleDeg, metresPerUnit, shading, loadClimate]);
+
+  // A project with a saved analysis re-runs it on opening (or reuses this session's result).
+  const restoredOnOpen = useRef(false);
+  useEffect(() => {
+    if (restoredOnOpen.current) return;
+    restoredOnOpen.current = true;
+    if (workspace.solarAnalysis) void analyse("restore");
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const result = shading.state.status === "done" ? shading.state.result : null;
   useEffect(() => {
     if (!result) return;
-    const next = surfacesFromShading(result, surfacesRef.current);
+    const run = runRef.current;
+    if (run) {
+      if (!run.analysedAt) run.analysedAt = run.key === workspaceRef.current.solarAnalysis?.inputsKey ? workspaceRef.current.solarAnalysis.analysedAt : new Date().toISOString();
+      lastAnalysis = { key: run.key, analysedAt: run.analysedAt, result };
+    }
+    // First result after opening: match against the choices saved in the project. Azimuths
+    // are shifted if north was turned since the previous faces were worked out.
+    const saved = workspaceRef.current.solarAnalysis;
+    const fromCurrent = surfacesRef.current.length > 0;
+    const previous = fromCurrent ? surfacesRef.current : surfaceChoicesFromSaved(saved?.faces ?? []);
+    const previousNorth = (fromCurrent ? surfacesSourceRef.current?.northAngleDeg : saved?.northAngleDeg) ?? run?.northAngleDeg ?? 0;
+    const next = surfacesFromShading(result, previous, northAngleShift(previousNorth, run?.northAngleDeg ?? previousNorth));
     setSurfaces(next);
+    setSurfacesSource(run ? { ...run } : null);
     setSelectedSurfaceId((current) => (next.some((s) => s.id === current) ? current : next[0]?.id ?? null));
   }, [result]);
+
+  // Save the analysis record and the face choices whenever they change.
+  useEffect(() => {
+    if (!surfacesSource) return;
+    const next: SavedSolarAnalysis = {
+      inputsKey: surfacesSource.key,
+      analysedAt: surfacesSource.analysedAt,
+      northAngleDeg: surfacesSource.northAngleDeg,
+      faces: savedSurfaceChoices(surfaces),
+    };
+    if (sameSavedAnalysis(workspaceRef.current.solarAnalysis, next)) return;
+    onSolarDataChange({ solarAnalysis: next });
+  }, [surfaces, surfacesSource, onSolarDataChange]);
   const faces = useMemo(() => (result ? analysedFaces(result.faces) : []), [result]);
 
   // Placed panels don't make the analysis stale: they aren't part of the analysed scene.
@@ -424,10 +517,11 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
     stale,
     climateSource: climate?.source ?? null,
     climateNote: climateState?.note ?? null,
+    restoreNote,
     showHeatMap,
     heatMapPeriod,
     range: heatValues?.range ?? null,
-    onAnalyse: analyse,
+    onAnalyse: () => void analyse("user"),
     onShowHeatMapChange: setShowHeatMap,
     onHeatMapPeriodChange: setHeatMapPeriod,
   };

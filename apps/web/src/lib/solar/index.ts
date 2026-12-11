@@ -13,3 +13,4 @@ export * from "./panelTypes";
 export * from "./panelLayout";
 export * from "./panelYield";
 export * from "./compass";
+export * from "./projectData";

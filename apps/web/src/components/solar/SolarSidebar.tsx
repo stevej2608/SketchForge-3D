@@ -29,6 +29,8 @@ export type SolarAnalysisView = {
   stale: boolean;
   climateSource: MonthlyClimate["source"] | null;
   climateNote: string | null;
+  /** Shown after a saved analysis was re-run on a changed model. */
+  restoreNote: string | null;
   showHeatMap: boolean;
   heatMapPeriod: HeatMapPeriod;
   /** Colour scale of the heat map, kWh/m². */
@@ -466,6 +468,7 @@ function AnalysisPanel({ analysis, month, surfaceCount }: { analysis: SolarAnaly
         <p className="solar-hint solar-warning">No roof faces of 1 m² or more. Check the scale in Workspace settings: a house model is usually 1:100.</p>
       ) : null}
       {analysis.climateNote ?<p className="solar-hint solar-warning">{analysis.climateNote}</p> : null}
+      {analysis.restoreNote && !running ? <p className="solar-hint solar-warning">{analysis.restoreNote}</p> : null}
       {analysis.stale && !running ? <p className="solar-hint solar-warning">The model or site has changed since this analysis. Re-analyse to update it.</p> : null}
       {result ? (
         <div className="solar-heat-controls">

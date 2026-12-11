@@ -660,4 +660,18 @@ describe("SketchForge .skf project packages", () => {
     expect((await importSkfProject(exported)).workspace.panelTypes).toEqual(panelTypes);
     expect("panelTypes" in packageDocument(await exportSkfProject(input([]))).document.editor.workspace).toBe(false);
   });
+
+  it("round-trips the saved solar climate and analysis record", async () => {
+    const solarClimate = { source: "nasa-power" as const, latitude: 51.5, longitude: -0.13, ghiKwhM2Day: [0.7, 1.4, 2.4, 3.8, 4.8, 5.2, 5.0, 4.2, 3.0, 1.7, 0.9, 0.6], airTempC: [5, 5, 7, 10, 13, 16, 18, 18, 15, 12, 8, 6], retrievedAt: "2026-12-11T10:00:00.000Z" };
+    const solarAnalysis = { inputsKey: "v1-24-0abc1234", analysedAt: "2026-12-11T10:01:00.000Z", northAngleDeg: 30, faces: [{ tiltDeg: 22, azimuthDeg: 180, areaM2: 35.8, enabled: true, name: "Main south roof" }, { tiltDeg: 0, azimuthDeg: 0, areaM2: 105.2, enabled: false }] };
+    const exported = await exportSkfProject(input([], { workspace: { ...DEFAULT_WORKPLANE_WORKSPACE, solarClimate, solarAnalysis } }));
+    const workspace = packageDocument(exported).document.editor.workspace;
+    expect(workspace.solarClimate).toEqual(solarClimate);
+    expect(workspace.solarAnalysis).toEqual(solarAnalysis);
+    const imported = await importSkfProject(exported);
+    expect(imported.workspace.solarClimate).toEqual(solarClimate);
+    expect(imported.workspace.solarAnalysis).toEqual(solarAnalysis);
+    const plain = packageDocument(await exportSkfProject(input([]))).document.editor.workspace;
+    expect("solarClimate" in plain || "solarAnalysis" in plain).toBe(false);
+  });
 });

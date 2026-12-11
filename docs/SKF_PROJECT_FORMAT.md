@@ -62,6 +62,23 @@ The block is omitted when no site is set, so projects without one are unchanged 
 - `width` and `height` are metres; `efficiency` is 0–1; `tempCoefficient` is %/°C. Out-of-range numbers are clamped and a bad `colour` falls back to `#1d2b3a`.
 - The key is omitted until the project has a library. An empty array means the user deleted every type of their own.
 
+### Optional saved solar work (`editor.workspace.solarClimate`, `editor.workspace.solarAnalysis`)
+
+`solarClimate` is the monthly climate the solar planner fetched for the site (NASA POWER or an imported CSV; a clear-sky stand-in is never stored). It is reused while its latitude and longitude are within 0.05° of the site's.
+
+```json
+"solarClimate": { "source": "nasa-power", "latitude": 51.5072, "longitude": -0.1276, "ghiKwhM2Day": [0.84, 1.55, 2.6, 3.95, 4.9, 5.2, 5.05, 4.3, 3.1, 1.85, 1.0, 0.68], "clearSkyGhiKwhM2Day": null, "airTempC": [5.4, 5.6, 7.3, 9.8, 13.0, 16.0, 18.1, 17.9, 15.4, 12.2, 8.5, 6.0], "retrievedAt": "2026-12-11T11:42:05.000Z" }
+```
+
+`solarAnalysis` is not the roof shading result itself: the planner re-runs that when the project is opened. It holds a fingerprint of what was analysed (`inputsKey`: scene triangles, site, scale, climate and sampling), the analysis time, the north angle the face directions were worked out with, and the user's choices per roof face:
+
+```json
+"solarAnalysis": { "inputsKey": "v1-17424-9cda1d32", "analysedAt": "2026-12-11T11:42:06.765Z", "northAngleDeg": 0, "faces": [{ "tiltDeg": 22.2, "azimuthDeg": 180, "areaM2": 35.8, "enabled": true, "name": "Main south roof" }, { "tiltDeg": 22.2, "azimuthDeg": 0, "areaM2": 35.8, "enabled": false }] }
+```
+
+- Faces are matched back by tilt (±1°), azimuth (±2°, after allowing for a changed north angle; ignored on flat faces) and area (±5 %). `name` is present only for faces the user renamed.
+- Both keys are omitted until used, the reader drops them if they are malformed, and they don't change the format version.
+
 ### Optional solar panel marker on objects (`solarPanel`)
 
 A placed solar panel is an ordinary `box` object whose definition also carries `"solarPanel": { "panelTypeId": "builtin-400" }`. Its size, colour and orientation are the box's own fields (`width` × `depth` lie on the roof, `height` is the panel's thickness, `rotationX`/`rotation`/`rotationZ` tilt it); the solar planner resizes and recolours it when its panel type changes. Readers that don't know the key keep it as a plain box. It does not change the format version.
@@ -82,6 +99,7 @@ Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version
 - Workspace units, grid/snap settings, dimensions, and active offset workplane
 - The optional solar site location (latitude, longitude, time zone, north angle)
 - The project's own solar panel types
+- The solar climate and the roof-face choices of the last analysis (names and "use for panels" ticks)
 
 Native primitives are regenerated from definitions and do not receive mesh assets. Source-backed STL, SVG, and STEP objects are regenerated from their original asset. Derived mesh assets are written only when the current editor has genuinely baked geometry (for example a boolean or edge treatment), or when an older local project no longer has its original imported source.
 

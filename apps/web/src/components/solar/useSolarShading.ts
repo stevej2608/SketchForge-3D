@@ -64,10 +64,16 @@ export function useSolarShading() {
     setState({ status: "idle" });
   }, [cancel]);
 
+  /** Shows a result kept from an earlier run (same inputs), without running the worker. */
+  const restore = useCallback((result: ShadingResult) => {
+    cancel();
+    setState({ status: "done", result });
+  }, [cancel]);
+
   const fail = useCallback((message: string) => {
     cancel();
     setState({ status: "error", message });
   }, [cancel]);
 
-  return { state, run, reset, fail, setLabel };
+  return { state, run, reset, restore, fail, setLabel };
 }

@@ -1,4 +1,6 @@
+import type { MonthlyClimate } from "@/lib/solar/climate";
 import type { PanelType } from "@/lib/solar/panelTypes";
+import type { SavedSolarAnalysis } from "@/lib/solar/projectData";
 import type { SolarSite } from "@/lib/solar/site";
 export type ShapeKind =
   | "box"
@@ -92,6 +94,10 @@ export type WorkplaneWorkspaceSettings = {
   site?: SolarSite;
   /** SOLAR: the project's own panel types (built-ins are not stored); absent until the user makes one. */
   panelTypes?: PanelType[];
+  /** SOLAR: climate fetched for the site (reused while it matches the site's location). */
+  solarClimate?: MonthlyClimate;
+  /** SOLAR: the last roof analysis (fingerprint + per-face names and ticks); re-run on opening solar mode. */
+  solarAnalysis?: SavedSolarAnalysis;
 };
 
 export type AlignAxis = "x" | "y" | "z";

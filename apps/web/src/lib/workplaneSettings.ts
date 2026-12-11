@@ -2,6 +2,7 @@ import type { GridSize, HistoryRetentionLimit, MeasurementAccuracy, ShapeCustomi
 import { normalizeScaleForUnits } from "@/lib/measurementUnits";
 import { DEFAULT_WORKPLANE_GRID_COLOR } from "@/lib/workplaneGrid";
 import { normalizePanelTypes } from "@/lib/solar/panelTypes";
+import { normalizeSolarAnalysis, normalizeSolarClimate } from "@/lib/solar/projectData";
 import { normalizeSolarSite } from "@/lib/solar/site";
 
 export const DEFAULT_SNAP_GRID: GridSize = "1.0 mm";
@@ -153,6 +154,8 @@ export function normalizeWorkspaceSettings(value: unknown, fallback: WorkplaneWo
   // SOLAR: optional block; omitted (not undefined) when absent so older projects round-trip unchanged.
   const site = candidate.site === undefined ? fallback.site : normalizeSolarSite(candidate.site) ?? fallback.site;
   const panelTypes = candidate.panelTypes === undefined ? fallback.panelTypes : normalizePanelTypes(candidate.panelTypes) ?? fallback.panelTypes;
+  const solarClimate = candidate.solarClimate === undefined ? fallback.solarClimate : normalizeSolarClimate(candidate.solarClimate) ?? fallback.solarClimate;
+  const solarAnalysis = candidate.solarAnalysis === undefined ? fallback.solarAnalysis : normalizeSolarAnalysis(candidate.solarAnalysis) ?? fallback.solarAnalysis;
   return {
     width: numberOrDefault(candidate.width, fallback.width),
     depth: numberOrDefault(candidate.depth, fallback.depth),
@@ -173,6 +176,8 @@ export function normalizeWorkspaceSettings(value: unknown, fallback: WorkplaneWo
     shapeCustomizations: normalizeShapeCustomizations(candidate.shapeCustomizations, fallback.shapeCustomizations),
     ...(site ? { site } : {}),
     ...(panelTypes ? { panelTypes } : {}),
+    ...(solarClimate ? { solarClimate } : {}),
+    ...(solarAnalysis ? { solarAnalysis } : {}),
   };
 }
 

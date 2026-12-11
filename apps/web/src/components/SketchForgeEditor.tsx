@@ -9299,6 +9299,7 @@ export function SketchForgeEditor({
           onCompassChange={setSolarCompass}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
           onPanelTypesChange={(panelTypes) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, panelTypes }, snap: snapGridRef.current })}
+          onSolarDataChange={(patch) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, ...patch }, snap: snapGridRef.current })} // SOLAR: saved climate + analysis
           onShapesEdit={(edit, message) => commitShapes(edit(shapesRef.current), selectedIdsRef.current, message)}
           onPlaceControllerChange={setSolarPlacer}
           onSunChange={setSolarSun}
