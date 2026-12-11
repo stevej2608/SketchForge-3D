@@ -48,6 +48,7 @@ import { SolarSidebar, type SolarAnalysisView, type SolarPlacementView, type Sol
 import { SolarTimeBar } from "./SolarTimeBar";
 import { SunOverlay } from "./SunOverlay";
 import { readPanelTypeDefaults, readPlacementDefaults, writePanelTypeDefaults, writePlacementDefaults } from "./panelTypeDefaults";
+import { readShowCompass, writeShowCompass } from "./viewPreferences";
 import { useSolarShading } from "./useSolarShading";
 import { useSolarBestAngle, type BestAngleTarget } from "./useSolarBestAngle";
 import type { SolarBestAngleView } from "./BestAngleSection";
@@ -406,7 +407,12 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
   useEffect(() => () => onHeatMapChange(null), [onHeatMapChange]);
 
   // Compass rose on the grid, so the north angle can be lined up with the model by eye.
-  const [showCompass, setShowCompass] = useState(true);
+  // Remembered in this browser, so turning it off holds the next time the panel is opened.
+  const [showCompass, setShowCompassState] = useState(readShowCompass);
+  const setShowCompass = useCallback((show: boolean) => {
+    setShowCompassState(show);
+    writeShowCompass(show);
+  }, []);
   const roseRadius = compassRadius(workspace.width, workspace.depth);
   useEffect(() => {
     onCompassChange(showCompass ? { northAngleDeg: site.northAngleDeg, radius: roseRadius } : null);
