@@ -300,7 +300,9 @@ export function workplaneShapesEqual(a: WorkplaneShape, b: WorkplaneShape) {
     a.groupOperation === b.groupOperation &&
     a.locked === b.locked &&
     a.hidden === b.hidden &&
-    a.solarPanel?.panelTypeId === b.solarPanel?.panelTypeId
+    a.solarPanel?.panelTypeId === b.solarPanel?.panelTypeId &&
+    a.solarPanel?.tiltDeg === b.solarPanel?.tiltDeg &&
+    a.solarPanel?.facing === b.solarPanel?.facing
   );
 }
 

@@ -16,6 +16,7 @@ import {
 } from "@/lib/solar/panelTypes";
 import { MAX_SURFACE_NAME_LENGTH, compassPoint, renameSurface, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
 import type { PanelOrientation } from "@/lib/solar/panelLayout";
+import { PANEL_FACINGS, PANEL_MOUNT_LIMITS, type PanelFacing } from "@/lib/solar/panelMount";
 import { groupLabel, type ArrayYield, type BestOrientation } from "@/lib/solar/panelYield";
 import type { MonthlyClimate } from "@/lib/solar/climate";
 import type { HeatMapPeriod } from "./SolarMode";
@@ -52,6 +53,23 @@ export type SolarPlacementView = {
   onOrientationChange: (orientation: PanelOrientation) => void;
   setbackM: number;
   onSetbackChange: (metres: number) => void;
+  /** Tilt on a frame relative to the roof face; 0 = flat on the roof. */
+  tiltDeg: number;
+  onTiltChange: (degrees: number) => void;
+  facing: PanelFacing;
+  onFacingChange: (facing: PanelFacing) => void;
+  /** Row gap in metres, or null for the winter-sun gap. */
+  rowGapM: number | null;
+  /** The winter-sun gap on the selected face (null when not tilted or set by hand). */
+  autoRowGapM: number | null;
+  autoRowGapFace: string | null;
+  onRowGapChange: (metres: number | null) => void;
+  /** Placed panels selected in the editor (null when none): their shared values, null where they differ. */
+  selection: { count: number; tiltDeg: number | null; facing: PanelFacing | null; orientation: PanelOrientation | null } | null;
+  /** Re-mounts the selected panels; the change also becomes the setting for the next panel. */
+  onSelectionChange: (patch: { tiltDeg?: number; facing?: PanelFacing; orientation?: PanelOrientation }) => void;
+  /** Copies the (first) selected panel's type, orientation, tilt and facing into the settings. */
+  onPickUpSettings: () => void;
   note: string | null;
   /** Panels on each analysed face, by face index (= surface index). */
   panelCountByFace: number[];
@@ -710,9 +728,110 @@ function MonthlyIrradiation({ surface, month, onMonthChange }: { surface: SolarS
   );
 }
 
+const FACING_LABELS: Record<PanelFacing, string> = {
+  downslope: "Down the roof (equator on a flat roof)",
+  upslope: "Up the roof (pole on a flat roof)",
+  east: "East",
+  west: "West",
+};
+
+/** A number input that saves on blur or Enter and reverts on Escape or a bad value. */
+function DraftNumber({ value, onCommit, min, max, step, placeholder, label }: { value: number | null; onCommit: (value: number) => void; min: number; max: number; step: number; placeholder?: string; label?: string }) {
+  const text = value === null ? "" : String(value);
+  const [draft, setDraft] = useState(text);
+  useEffect(() => setDraft(text), [text]);
+  return (
+    <input
+      type="number"
+      min={min}
+      max={max}
+      step={step}
+      value={draft}
+      placeholder={placeholder}
+      aria-label={label}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => (draft.trim() !== "" && Number.isFinite(Number(draft)) ? onCommit(Number(draft)) : setDraft(text))}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+        if (event.key === "Escape") {
+          setDraft(text);
+          (event.target as HTMLInputElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+function FacingSelect({ value, onChange, mixed }: { value: PanelFacing | null; onChange: (facing: PanelFacing) => void; mixed?: boolean }) {
+  return (
+    <select value={value ?? ""} onChange={(event) => onChange(event.target.value as PanelFacing)}>
+      {mixed && value === null ? <option value="">(mixed)</option> : null}
+      {PANEL_FACINGS.map((facing) => (
+        <option key={facing} value={facing}>
+          {FACING_LABELS[facing]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function OrientationButtons({ value, onChange }: { value: PanelOrientation | null; onChange: (orientation: PanelOrientation) => void }) {
+  return (
+    <div className="solar-segmented" role="group" aria-label="Panel orientation">
+      {(["portrait", "landscape"] as const).map((option) => (
+        <button key={option} type="button" className={value === option ? "active" : ""} onClick={() => onChange(option)}>
+          {option === "portrait" ? "Portrait" : "Landscape"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SelectedPanels({ placement }: { placement: SolarPlacementView }) {
+  const selection = placement.selection;
+  if (!selection) return null;
+  const tilted = selection.tiltDeg === null || selection.tiltDeg > 0;
+  return (
+    <div className="solar-selected-panels">
+      <div className="solar-form-row">
+        <strong>
+          {selection.count} selected panel{selection.count === 1 ? "" : "s"}
+        </strong>
+        <button type="button" onClick={placement.onPickUpSettings} title="Use this panel's type, orientation, tilt and facing for the next panels you place">
+          Pick up settings
+        </button>
+      </div>
+      <div className="solar-form compact">
+        <label>
+          <span>Tilt on frame (°)</span>
+          <DraftNumber
+            value={selection.tiltDeg}
+            placeholder="mixed"
+            min={PANEL_MOUNT_LIMITS.tiltDeg.min}
+            max={PANEL_MOUNT_LIMITS.tiltDeg.max}
+            step={1}
+            label="Tilt of the selected panels"
+            onCommit={(tiltDeg) => placement.onSelectionChange({ tiltDeg })}
+          />
+        </label>
+        {tilted ? (
+          <label>
+            <span>Faces</span>
+            <FacingSelect value={selection.facing} mixed onChange={(facing) => placement.onSelectionChange({ facing })} />
+          </label>
+        ) : null}
+        <div className="solar-form-row">
+          <span>Orientation</span>
+          <OrientationButtons value={selection.orientation} onChange={(orientation) => placement.onSelectionChange({ orientation })} />
+        </div>
+      </div>
+      <p className="solar-hint">Changes here re-mount the selected panels and become the settings for the next panel you place.</p>
+    </div>
+  );
+}
+
 function PlacementPanel({ placement, panelTypes }: { placement: SolarPlacementView; panelTypes: PanelType[] }) {
-  const [setbackDraft, setSetbackDraft] = useState(String(placement.setbackM));
-  useEffect(() => setSetbackDraft(String(placement.setbackM)), [placement.setbackM]);
+  const tilted = placement.tiltDeg > 0;
   return (
     <div className={`solar-placement ${placement.placing ? "active" : ""}`}>
       <button
@@ -740,28 +859,43 @@ function PlacementPanel({ placement, panelTypes }: { placement: SolarPlacementVi
         </label>
         <div className="solar-form-row">
           <span>Orientation</span>
-          <div className="solar-segmented" role="group" aria-label="Panel orientation">
-            {(["portrait", "landscape"] as const).map((value) => (
-              <button key={value} type="button" className={placement.orientation === value ? "active" : ""} onClick={() => placement.onOrientationChange(value)}>
-                {value === "portrait" ? "Portrait" : "Landscape"}
-              </button>
-            ))}
-          </div>
+          <OrientationButtons value={placement.orientation} onChange={placement.onOrientationChange} />
         </div>
         <label>
           <span>Edge setback (m)</span>
-          <input
-            type="number"
-            min={0}
-            max={2}
-            step={0.05}
-            value={setbackDraft}
-            onChange={(event) => setSetbackDraft(event.target.value)}
-            onBlur={() => (Number.isFinite(Number(setbackDraft)) && setbackDraft.trim() !== "" ? placement.onSetbackChange(Number(setbackDraft)) : setSetbackDraft(String(placement.setbackM)))}
-            onKeyDown={(event) => event.key === "Enter" && (event.target as HTMLInputElement).blur()}
-          />
+          <DraftNumber value={placement.setbackM} min={PANEL_MOUNT_LIMITS.setbackM.min} max={PANEL_MOUNT_LIMITS.setbackM.max} step={0.05} onCommit={placement.onSetbackChange} />
         </label>
+        <label title="Tilt of the panel on a frame, relative to the roof face under it. 0 lays it flat on the roof.">
+          <span>Tilt on frame (°)</span>
+          <DraftNumber value={placement.tiltDeg} min={PANEL_MOUNT_LIMITS.tiltDeg.min} max={PANEL_MOUNT_LIMITS.tiltDeg.max} step={1} onCommit={placement.onTiltChange} />
+        </label>
+        {tilted ? (
+          <>
+            <label title="Which way the panel's top leans. Its low edge (the hinge) is on that side.">
+              <span>Faces</span>
+              <FacingSelect value={placement.facing} onChange={placement.onFacingChange} />
+            </label>
+            <label className="solar-check" title="Space rows so one row's shadow at noon on the shortest day doesn't reach the next">
+              <input type="checkbox" checked={placement.rowGapM === null} onChange={(event) => placement.onRowGapChange(event.target.checked ? null : Math.round((placement.autoRowGapM ?? 0.5) * 100) / 100)} />
+              <span>Row gap from the winter sun</span>
+            </label>
+            {placement.rowGapM === null ? (
+              placement.autoRowGapM !== null ? (
+                <p className="solar-hint">
+                  Row gap {placement.autoRowGapM.toFixed(2)} m{placement.autoRowGapFace ? ` on ${placement.autoRowGapFace}` : ""}.
+                  {placement.autoRowGapM < 0.005 ? " The winter noon sun is beside or behind panels facing this way, so set a gap by hand if rows would shade each other in the morning or evening." : ""}
+                </p>
+              ) : null
+            ) : (
+              <label>
+                <span>Row gap (m)</span>
+                <DraftNumber value={placement.rowGapM} min={PANEL_MOUNT_LIMITS.rowGapM.min} max={PANEL_MOUNT_LIMITS.rowGapM.max} step={0.05} onCommit={placement.onRowGapChange} />
+              </label>
+            )}
+          </>
+        ) : null}
       </div>
+      <SelectedPanels placement={placement} />
       {placement.note ? <p className="solar-hint solar-warning">{placement.note}</p> : null}
       {placement.overlappingFaces.length ? (
         <p className="solar-hint solar-warning">

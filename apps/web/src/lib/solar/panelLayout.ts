@@ -4,7 +4,8 @@
 //
 // Plane coordinates are those of the shading grid (`FaceGrid`): `u` level along the
 // slope's contour, `v` up the slope, origin at the face centroid, model units.
-// Pure: no three.js. Placed panels are ordinary `box` shapes tagged with `solarPanel`.
+// Pure: no three.js. Placed panels are ordinary `box` shapes tagged with `solarPanel`, or
+// `wedge` shapes for panels tilted on a frame (see `panelMount.ts`).
 
 import type { WorkplaneShape } from "@/types/sketchforge";
 import type { Vec3 } from "./planarFaces";
@@ -25,8 +26,12 @@ export type FaceOutline = {
 /** Panel footprint in plane coordinates: centre and size along u and v. */
 export type PanelRect = { cu: number; cv: number; w: number; h: number };
 
-/** Panel size in plane coordinates (already turned for portrait/landscape), plus spacing; model units. */
-export type LayoutSpec = { w: number; h: number; gap: number; setback: number };
+/**
+ * Panel footprint in plane coordinates (already turned for portrait/landscape), plus
+ * spacing; model units. `rowGapU` / `rowGapV` add space between rows of tilted panels
+ * along that axis, so one row doesn't shade the next.
+ */
+export type LayoutSpec = { w: number; h: number; gap: number; setback: number; rowGapU?: number; rowGapV?: number };
 
 export type PanelOrientation = "portrait" | "landscape";
 
@@ -157,6 +162,15 @@ export function rectsOverlap(a: PanelRect, b: PanelRect, gap = 0): boolean {
   return Math.abs(a.cu - b.cu) < (a.w + b.w) / 2 + gap - eps && Math.abs(a.cv - b.cv) < (a.h + b.h) / 2 + gap - eps;
 }
 
+/** Like `rectsOverlap`, with the spec's gap plus its row gaps along u and v. */
+export function rectsTooClose(a: PanelRect, b: PanelRect, spec: LayoutSpec): boolean {
+  const eps = 1e-6 * Math.max(1, a.w, a.h);
+  return (
+    Math.abs(a.cu - b.cu) < (a.w + b.w) / 2 + spec.gap + (spec.rowGapU ?? 0) - eps &&
+    Math.abs(a.cv - b.cv) < (a.h + b.h) / 2 + spec.gap + (spec.rowGapV ?? 0) - eps
+  );
+}
+
 export function rectContains(rect: PanelRect, a: number, b: number): boolean {
   return Math.abs(a - rect.cu) <= rect.w / 2 && Math.abs(b - rect.cv) <= rect.h / 2;
 }
@@ -169,7 +183,7 @@ export type PlaceResult = { rect: PanelRect; ok: true } | { rect: PanelRect; ok:
 export function panelAt(outline: FaceOutline, a: number, b: number, spec: LayoutSpec, existing: readonly PanelRect[] = []): PlaceResult {
   const rect = { cu: a, cv: b, w: spec.w, h: spec.h };
   if (!rectFits(outline, rect, spec.setback)) return { rect, ok: false, reason: "outside" };
-  if (existing.some((other) => rectsOverlap(rect, other, spec.gap))) return { rect, ok: false, reason: "overlap" };
+  if (existing.some((other) => rectsTooClose(rect, other, spec))) return { rect, ok: false, reason: "overlap" };
   return { rect, ok: true };
 }
 
@@ -188,14 +202,15 @@ export function fillRegion(outline: FaceOutline, spec: LayoutSpec, existing: rea
     ? [Math.min(Math.max(region.u0, region.u1), outline.max[0] - spec.setback), Math.min(Math.max(region.v0, region.v1), outline.max[1] - spec.setback)]
     : [outline.max[0] - spec.setback, outline.max[1] - spec.setback];
 
-  const axis = (span: number, size: number) => {
-    const pitch = size + spec.gap;
-    const count = Math.floor((span + spec.gap) / pitch + 1e-9);
-    const leftover = Math.max(0, span - (count * pitch - spec.gap));
+  const axis = (span: number, size: number, rowGap = 0) => {
+    const space = spec.gap + rowGap;
+    const pitch = size + space;
+    const count = Math.floor((span + space) / pitch + 1e-9);
+    const leftover = Math.max(0, span - (count * pitch - space));
     return { pitch, count, offsets: count > 0 ? unique([leftover / 2, 0, leftover, leftover / 4, (3 * leftover) / 4]) : [] };
   };
-  const along = axis(hi[0] - lo[0], spec.w);
-  const up = axis(hi[1] - lo[1], spec.h);
+  const along = axis(hi[0] - lo[0], spec.w, spec.rowGapU);
+  const up = axis(hi[1] - lo[1], spec.h, spec.rowGapV);
   if (along.count === 0 || up.count === 0) return [];
 
   let best: PanelRect[] = [];
@@ -206,7 +221,7 @@ export function fillRegion(outline: FaceOutline, spec: LayoutSpec, existing: rea
         for (let col = 0; col < along.count; col += 1) {
           const rect = { cu: lo[0] + offU + spec.w / 2 + col * along.pitch, cv: lo[1] + offV + spec.h / 2 + row * up.pitch, w: spec.w, h: spec.h };
           if (!rectFits(outline, rect, spec.setback)) continue;
-          if (existing.some((other) => rectsOverlap(rect, other, spec.gap))) continue;
+          if (existing.some((other) => rectsTooClose(rect, other, spec))) continue;
           placed.push(rect);
         }
       }
@@ -300,27 +315,48 @@ export function panelShape(frame: FaceFrame, rect: PanelRect, options: PanelShap
 /** Where a panel shape is and which way it faces: centre, local axes and orientation. */
 export type PanelPose = {
   centre: Vec3;
-  /** Along the shape's width, normal (up out of the panel) and along its depth. */
+  /** Along the shape's width, the shape's own up axis and along its depth. */
   x: Vec3;
+  /** Out of the panel's top, toward the sky: gives `tiltDeg` / `azimuthDeg`. Tilted (wedge) panels lean away from `baseNormal`. */
   normal: Vec3;
   z: Vec3;
+  /** Out of the panel's underside (the roof it sits on), toward the sky. Equals `normal` for a flat box. */
+  baseNormal: Vec3;
+  /** Middle of the panel's underside. */
+  baseCentre: Vec3;
   width: number;
   depth: number;
   tiltDeg: number;
   azimuthDeg: number;
 };
 
-/** Matches `shapeObjectMatrix` (mirrors ignored: a mirrored box is the same box). */
+/**
+ * Matches `shapeObjectMatrix` (mirrors ignored for a box: a mirrored box is the same box).
+ * A `wedge` panel's top rises along its +X (−X when mirrored in X) by `height` over `width`,
+ * so its top leans back from its base by atan(height / width).
+ */
 export function panelPose(shape: WorkplaneShape, northAngleDeg = 0): PanelPose {
   const { x, y, z } = basisFromEulerXYZ((shape.rotationX ?? 0) * DEG, (shape.rotation ?? 0) * DEG, (shape.rotationZ ?? 0) * DEG);
   // A panel flipped upside down still faces the sky.
-  const normal: Vec3 = y[1] < 0 ? [-y[0], -y[1], -y[2]] : y;
+  const up = (n: Vec3): Vec3 => (n[1] < 0 ? [-n[0], -n[1], -n[2]] : n);
+  const baseNormal = up(y);
+  let normal = baseNormal;
+  if (shape.kind === "wedge" && shape.width > 0 && shape.height > 0) {
+    const theta = Math.atan2(shape.height, shape.width);
+    const rise = shape.mirrorX ? -1 : 1;
+    const c = Math.cos(theta), s = Math.sin(theta) * rise;
+    normal = up([c * y[0] - s * x[0], c * y[1] - s * x[1], c * y[2] - s * x[2]]);
+  }
   const { tiltDeg, azimuthDeg } = normalOrientation(normal, northAngleDeg);
+  const centre: Vec3 = [shape.x, (shape.elevation ?? 0) + shape.height / 2, shape.z];
+  const half = shape.height / 2;
   return {
-    centre: [shape.x, (shape.elevation ?? 0) + shape.height / 2, shape.z],
+    centre,
     x,
     normal,
     z,
+    baseNormal,
+    baseCentre: [centre[0] - baseNormal[0] * half, centre[1] - baseNormal[1] * half, centre[2] - baseNormal[2] * half],
     width: shape.width,
     depth: shape.depth,
     tiltDeg,

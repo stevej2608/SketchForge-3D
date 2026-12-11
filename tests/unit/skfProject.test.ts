@@ -223,6 +223,14 @@ describe("SketchForge .skf project packages", () => {
     expect(restored.shapes.find((s) => s.id === "plain")?.solarPanel).toBeUndefined();
   });
 
+  it("keeps a tilted panel's wedge, tilt and facing", async () => {
+    const marker = { panelTypeId: "builtin-400", tiltDeg: 25, facing: "east" as const };
+    const wedge = shape("wedge", "panel-2", { width: 15.6, depth: 11.3, height: 7.3, solarPanel: marker });
+    const restored = (await importSkfProject(await exportSkfProject(input([wedge])))).shapes.find((s) => s.id === "panel-2");
+    expect(restored?.kind).toBe("wedge");
+    expect(restored?.solarPanel).toEqual(marker);
+  });
+
   it("preserves an oriented placement workplane", async () => {
     const placementWorkplane = placementWorkplaneFromSurface(
       { x: 12, y: 8, z: -3 },
@@ -673,5 +681,13 @@ describe("SketchForge .skf project packages", () => {
     expect(imported.workspace.solarAnalysis).toEqual(solarAnalysis);
     const plain = packageDocument(await exportSkfProject(input([]))).document.editor.workspace;
     expect("solarClimate" in plain || "solarAnalysis" in plain).toBe(false);
+  });
+
+  it("round-trips the Place panels settings", async () => {
+    const solarPlacement = { panelTypeId: "builtin-400", orientation: "landscape" as const, setbackM: 0.5, tiltDeg: 25, facing: "downslope" as const, rowGapM: null };
+    const exported = await exportSkfProject(input([], { workspace: { ...DEFAULT_WORKPLANE_WORKSPACE, solarPlacement } }));
+    expect(packageDocument(exported).document.editor.workspace.solarPlacement).toEqual(solarPlacement);
+    expect((await importSkfProject(exported)).workspace.solarPlacement).toEqual(solarPlacement);
+    expect("solarPlacement" in packageDocument(await exportSkfProject(input([]))).document.editor.workspace).toBe(false);
   });
 });

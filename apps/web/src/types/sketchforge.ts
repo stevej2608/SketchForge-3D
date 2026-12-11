@@ -1,4 +1,5 @@
 import type { MonthlyClimate } from "@/lib/solar/climate";
+import type { PanelFacing, PanelPlacementSettings } from "@/lib/solar/panelMount";
 import type { PanelType } from "@/lib/solar/panelTypes";
 import type { SavedSolarAnalysis } from "@/lib/solar/projectData";
 import type { SolarSite } from "@/lib/solar/site";
@@ -98,6 +99,8 @@ export type WorkplaneWorkspaceSettings = {
   solarClimate?: MonthlyClimate;
   /** SOLAR: the last roof analysis (fingerprint + per-face names and ticks); re-run on opening solar mode. */
   solarAnalysis?: SavedSolarAnalysis;
+  /** SOLAR: the Place panels settings (type, orientation, setback, tilt, facing, row gap): defaults for the next panel. */
+  solarPlacement?: PanelPlacementSettings;
 };
 
 export type AlignAxis = "x" | "y" | "z";
@@ -294,6 +297,9 @@ export type WorkplaneShape = {
   groupOperation?: "group" | "intersection";
   locked?: boolean;
   hidden?: boolean;
-  /** SOLAR: marks a box as a placed solar panel; size and colour follow the panel type. */
-  solarPanel?: { panelTypeId: string };
+  /**
+   * SOLAR: marks a box (flat on the roof) or a wedge (tilted on a frame) as a placed solar
+   * panel; size and colour follow the panel type. A wedge also keeps its tilt and facing.
+   */
+  solarPanel?: { panelTypeId: string; tiltDeg?: number; facing?: PanelFacing };
 };

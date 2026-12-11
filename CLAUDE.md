@@ -20,7 +20,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
 - [ ] 9. Phase 5: site presets (tree, fence, chimney, optional house helper)
 - [x] 9b. Phase 5: save the analysis, climate and face choices (names, enabled) in the project + `.skf`
-- [ ] 9c. Phase 5: inclined panels (tilt + hinge edge on a wedge, sticky placement defaults, row spacing)
+- [x] 9c. Phase 5: inclined panels (tilt + hinge edge on a wedge, sticky placement defaults, row spacing)
 - [ ] 10. Phase 6 (later): MCP solar tools, inverter/strings, seasonal trees
 
 ## Rules

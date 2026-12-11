@@ -79,9 +79,22 @@ The block is omitted when no site is set, so projects without one are unchanged 
 - Faces are matched back by tilt (±1°), azimuth (±2°, after allowing for a changed north angle; ignored on flat faces) and area (±5 %). `name` is present only for faces the user renamed.
 - Both keys are omitted until used, the reader drops them if they are malformed, and they don't change the format version.
 
+### Optional Place panels settings (`editor.workspace.solarPlacement`)
+
+What the solar planner gives the next panel placed: panel type, orientation, edge setback (m), tilt on a frame (°, 0–60; 0 = flat on the roof), facing, and the row gap between tilted rows (m, or `null` for the gap worked out from the noon sun on the shortest day).
+
+```json
+"solarPlacement": { "panelTypeId": "builtin-400", "orientation": "portrait", "setbackM": 0.3, "tiltDeg": 25, "facing": "downslope", "rowGapM": null }
+```
+
+- Out-of-range numbers are clamped and unknown values fall back to the defaults. `panelTypeId` is optional (the library's default type).
+- The key is omitted until the user changes a setting. It does not change the format version.
+
 ### Optional solar panel marker on objects (`solarPanel`)
 
 A placed solar panel is an ordinary `box` object whose definition also carries `"solarPanel": { "panelTypeId": "builtin-400" }`. Its size, colour and orientation are the box's own fields (`width` × `depth` lie on the roof, `height` is the panel's thickness, `rotationX`/`rotation`/`rotationZ` tilt it); the solar planner resizes and recolours it when its panel type changes. Readers that don't know the key keep it as a plain box. It does not change the format version.
+
+A panel tilted on a frame relative to the roof is a `wedge` object instead, with `"solarPanel": { "panelTypeId": "builtin-400", "tiltDeg": 25, "facing": "downslope" }`. Its base (`width` × `depth`) lies on the roof face; it rises by `height` along its local +X, so its sloped top is the module, leaning back by atan(`height` / `width`) = `tiltDeg` and facing local −X. `facing` is one of `downslope` (steeper than the roof; toward the equator on a flat roof), `upslope`, `east` or `west`. Readers that don't know the key keep it as a plain wedge.
 
 Object nodes keep stable SketchForge object IDs. Groups refer to child node IDs instead of array positions. Fillet/chamfer history refers to explicit “before” nodes. Feature dependencies are explicit and checked for cycles.
 

@@ -9295,6 +9295,7 @@ export function SketchForgeEditor({
         <SolarMode
           workspace={workspaceSettings}
           shapes={shapes}
+          selectedIds={selectedIds} // SOLAR: selected panels can be re-mounted
           onHeatMapChange={setSolarHeatMap}
           onCompassChange={setSolarCompass}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}

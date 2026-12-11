@@ -39,22 +39,25 @@ export function analysedFaces(faces: readonly FaceShading[]): AnalysedFace[] {
 const PARALLEL_COS = Math.cos((5 * Math.PI) / 180);
 
 /**
- * Index of the face the panel sits on: its centre must lie over the face and at most
- * `maxHeight` above it (a little below is allowed). Faces parallel to the panel come
- * first, so a panel beside a valley isn't given to the neighbouring slope; any face
- * under it counts after that (a panel on a tilted frame). Nearest wins; -1 if none.
+ * Index of the face the panel sits on: the middle of its underside must lie over the face
+ * and at most `maxHeight` above it (a little below is allowed). Faces parallel to the
+ * panel's underside come first, so a panel beside a valley isn't given to the neighbouring
+ * slope (a wedge-mounted panel is matched by its base, not its tilted top); any face under
+ * it counts after that (a box tilted by hand). Nearest wins; -1 if none.
  */
 export function panelFaceIndex(panel: PanelPose, faces: readonly AnalysedFace[], maxHeight: number): number {
   let best = -1;
   let bestScore = Infinity;
   faces.forEach(({ outline }, index) => {
-    const height = heightAbovePlane(outline.frame, panel.centre);
+    // The panel's underside, so a tall tilt frame still counts as on the roof.
+    const height = heightAbovePlane(outline.frame, panel.baseCentre);
     if (height < -maxHeight * 0.1 || height > maxHeight) return;
-    const [a, b] = toPlane(outline.frame, panel.centre);
+    const [a, b] = toPlane(outline.frame, panel.baseCentre);
     const margin = Math.max(outline.max[0] - outline.min[0], outline.max[1] - outline.min[1]) * 1e-3;
     if (!pointInOutline(outline, a, b, margin)) return;
     const n = outline.frame.normal;
-    const parallel = panel.normal[0] * n[0] + panel.normal[1] * n[1] + panel.normal[2] * n[2] >= PARALLEL_COS;
+    const base = panel.baseNormal;
+    const parallel = base[0] * n[0] + base[1] * n[1] + base[2] * n[2] >= PARALLEL_COS;
     const score = Math.abs(height) + (parallel ? 0 : maxHeight * 2);
     if (score < bestScore) {
       bestScore = score;
