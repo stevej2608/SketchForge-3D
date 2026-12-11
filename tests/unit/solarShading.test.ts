@@ -10,7 +10,7 @@ import { planeIrradiationByMonth } from "@/lib/solar/pvYield";
 import { buildRayScene } from "@/lib/solar/rayScene";
 import { analyseFaces, analyseRoofShading, buildFaceGrid, cellValues, faceAxes, skyDirections, sunVectorScene, valueRange } from "@/lib/solar/shading";
 import { metresPerModelUnit } from "@/lib/solar/site";
-import { surfaceIrradiationCsv, surfaceName, surfacesFromShading } from "@/lib/solar/surfaces";
+import { MAX_SURFACE_NAME_LENGTH, renameSurface, surfaceIrradiationCsv, surfaceName, surfacesFromShading } from "@/lib/solar/surfaces";
 import { sunDirectionScene } from "@/lib/solar/sunView";
 
 type P = [number, number, number];
@@ -282,6 +282,26 @@ describe("surfacesFromShading", () => {
     const again = surfacesFromShading(result, edited);
     expect(again.find((s) => s.azimuthDeg === 180)!.enabled).toBe(true);
     expect(again.find((s) => s.azimuthDeg !== 180)!.enabled).toBe(false);
+  });
+
+  it("renames a face, and a blank name goes back to the automatic one", () => {
+    const first = surfacesFromShading(result, []);
+    const id = first[1].id;
+    const renamed = renameSurface(first, id, "  Garage   roof ");
+    expect(renamed[1]).toMatchObject({ name: "Garage roof", customName: true });
+    expect(renamed[0]).toBe(first[0]);
+    expect(renameSurface(renamed, id, "x".repeat(200))[1].name).toHaveLength(MAX_SURFACE_NAME_LENGTH);
+    const reset = renameSurface(renamed, id, "   ");
+    expect(reset[1]).toMatchObject({ name: first[1].name, customName: false });
+    expect(renameSurface(renamed, id, first[1].name)[1].customName).toBe(false);
+  });
+
+  it("keeps a custom name for matching faces on a re-run", () => {
+    const first = surfacesFromShading(result, []);
+    const south = first.find((s) => s.azimuthDeg === 180)!;
+    const again = surfacesFromShading(result, renameSurface(first, south.id, "Main south roof"));
+    expect(again.find((s) => s.azimuthDeg === 180)!).toMatchObject({ name: "Main south roof", customName: true });
+    expect(again.find((s) => s.azimuthDeg !== 180)!.name).toMatch(/^Roof \d, N 35°$/);
   });
 
   it("exports monthly kWh/m² as CSV", () => {

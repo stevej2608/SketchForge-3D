@@ -928,3 +928,45 @@
 .solar-yield .solar-wide-button {
   justify-content: center;
 }
+
+/* Renaming a roof face */
+.solar-surface-main-wrap {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.solar-surface-rename {
+  min-width: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--background);
+}
+
+.solar-surface-rename-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted-strong);
+  background: transparent;
+  opacity: 0;
+}
+
+.solar-surfaces > li:hover .solar-surface-rename-button,
+.solar-surfaces > li.selected .solar-surface-rename-button,
+.solar-surface-rename-button:focus-visible {
+  opacity: 1;
+}
+
+.solar-surface-rename-button:hover {
+  color: var(--foreground);
+  background: var(--tile);
+}

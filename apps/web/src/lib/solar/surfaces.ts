@@ -6,7 +6,10 @@ import { MONTH_NAMES } from "./sunView";
 
 export type SolarSurface = {
   id: string;
+  /** Shown name: the user's own name if they gave one, else the automatic "Roof 1, S 35°". */
   name: string;
+  /** True when the user renamed this face; a re-analysis keeps the name. */
+  customName?: boolean;
   tiltDeg: number;
   /** Clockwise from true north. */
   azimuthDeg: number;
@@ -24,6 +27,8 @@ export type SolarSurface = {
   skyViewFactor: number;
 };
 
+export const MAX_SURFACE_NAME_LENGTH = 60;
+
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 export function compassPoint(azimuthDeg: number) {
@@ -36,8 +41,22 @@ export function surfaceName(index: number, tiltDeg: number, azimuthDeg: number) 
 }
 
 /**
+ * Rename a surface. A blank name (or the automatic one) goes back to the automatic
+ * name, which follows the surface's position in the list.
+ */
+export function renameSurface(surfaces: readonly SolarSurface[], id: string, name: string): SolarSurface[] {
+  const cleaned = name.replace(/\s+/g, " ").trim().slice(0, MAX_SURFACE_NAME_LENGTH);
+  return surfaces.map((surface, index) => {
+    if (surface.id !== id) return surface;
+    const automatic = surfaceName(index, surface.tiltDeg, surface.azimuthDeg);
+    if (!cleaned || cleaned === automatic) return { ...surface, name: automatic, customName: false };
+    return { ...surface, name: cleaned, customName: true };
+  });
+}
+
+/**
  * One surface per analysed face. A face that matches a previous surface (same tilt,
- * azimuth and about the same area) keeps its enabled flag, so re-running the analysis
+ * azimuth and about the same area) keeps its enabled flag and any name the user gave it, so re-running the analysis
  * after a small edit doesn't throw choices away.
  */
 export function surfacesFromShading(result: ShadingResult, previous: SolarSurface[]): SolarSurface[] {
@@ -53,7 +72,8 @@ export function surfacesFromShading(result: ShadingResult, previous: SolarSurfac
     return {
       id: `face-${index}`,
       faceId: face.id,
-      name: surfaceName(index, face.tiltDeg, face.azimuthDeg),
+      name: match?.customName ? match.name : surfaceName(index, face.tiltDeg, face.azimuthDeg),
+      customName: match?.customName ?? false,
       tiltDeg: round1(face.tiltDeg),
       azimuthDeg: Math.round(face.azimuthDeg),
       areaM2: round1(face.areaM2),

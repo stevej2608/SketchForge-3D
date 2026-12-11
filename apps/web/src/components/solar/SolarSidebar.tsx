@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Copy, Download, Grid3x3, Lock, MousePointerClick, Pencil, ScanSearch, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { heatColourCss, heatGradientCss } from "@/lib/solar/heatMap";
 import {
   MAX_PANEL_TYPE_NAME_LENGTH,
@@ -14,7 +14,7 @@ import {
   updatePanelType,
   type PanelType,
 } from "@/lib/solar/panelTypes";
-import { compassPoint, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
+import { MAX_SURFACE_NAME_LENGTH, compassPoint, renameSurface, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
 import type { PanelOrientation } from "@/lib/solar/panelLayout";
 import { groupLabel, type ArrayYield, type BestOrientation } from "@/lib/solar/panelYield";
 import type { MonthlyClimate } from "@/lib/solar/climate";
@@ -519,6 +519,12 @@ function SurfaceList({
   onSurfacesChange: (surfaces: SolarSurface[]) => void;
 }) {
   const update = (id: string, patch: Partial<SolarSurface>) => onSurfacesChange(surfaces.map((surface) => (surface.id === id ? { ...surface, ...patch } : surface)));
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const cancelRename = useRef(false);
+  const startRename = (id: string) => {
+    cancelRename.current = false;
+    setRenamingId(id);
+  };
   const annualMin = Math.min(...surfaces.map((s) => s.irradiationKwhM2));
   const annualMax = Math.max(...surfaces.map((s) => s.irradiationKwhM2));
 
@@ -554,10 +560,44 @@ function SurfaceList({
                     title="Use this face for panels"
                     onChange={(event) => update(surface.id, { enabled: event.target.checked })}
                   />
+                  <div className="solar-surface-main-wrap">
+                  {renamingId === surface.id ? (
+                    <input
+                      className="solar-surface-rename"
+                      autoFocus
+                      defaultValue={surface.name}
+                      maxLength={MAX_SURFACE_NAME_LENGTH}
+                      aria-label="Roof face name"
+                      placeholder="Blank for the automatic name"
+                      onFocus={(event) => event.target.select()}
+                      onBlur={(event) => {
+                        if (!cancelRename.current) onSurfacesChange(renameSurface(surfaces, surface.id, event.target.value));
+                        setRenamingId(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+                        if (event.key === "Escape") {
+                          event.stopPropagation();
+                          cancelRename.current = true;
+                          (event.target as HTMLInputElement).blur();
+                        }
+                      }}
+                    />
+                  ) : null}
                   <button type="button" className="solar-surface-main" aria-expanded={selected} onClick={() => onSelect(selected ? null : surface.id)}>
                     <span className="solar-heat" style={{ background: heatColourCss(heat) }} title={`${surface.irradiationKwhM2} kWh/m²/yr`} />
                     <span className="solar-surface-name">
-                      <strong>{surface.name}</strong>
+                      {renamingId === surface.id ? null : (
+                        <strong
+                          title="Double-click to rename"
+                          onDoubleClick={(event) => {
+                            event.stopPropagation();
+                            startRename(surface.id);
+                          }}
+                        >
+                          {surface.name}
+                        </strong>
+                      )}
                       <span>
                         {surface.tiltDeg}° tilt · {compassPoint(surface.azimuthDeg)} ({surface.azimuthDeg}°) · {surface.areaM2} m²
                       </span>
@@ -566,6 +606,10 @@ function SurfaceList({
                       </span>
                       {panelCount ? <span className="solar-panel-count">{panelCount} panel{panelCount === 1 ? "" : "s"}</span> : null}
                     </span>
+                  </button>
+                  </div>
+                  <button type="button" className="solar-surface-rename-button" aria-label={`Rename ${surface.name}`} title="Rename this face" onClick={() => startRename(surface.id)}>
+                    <Pencil size={13} />
                   </button>
                 </div>
                 {selected ? (
