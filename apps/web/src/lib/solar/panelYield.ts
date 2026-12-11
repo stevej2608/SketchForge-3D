@@ -1,14 +1,19 @@
-// Yield of the placed panels. Each panel is a `box` shape tagged `solarPanel`; its own
-// tilt and azimuth give its unshaded output (`pvYield`, with the panel type's power and
-// temperature coefficient). Shading comes from the roof analysis: the panel is matched
-// to the face under it, and each month is scaled by the shaded ÷ unshaded irradiation of
-// the face cells it covers. Pure: no three.js.
+// Yield of the placed panels. Each panel is a `box` (or tilted `wedge`) shape tagged
+// `solarPanel`; its own tilt and azimuth give its unshaded output (`pvYield`, with the
+// panel type's power and temperature coefficient). Each month is then scaled by the
+// panel's shading factor: traced from points on the panel's own top for its own plane
+// (`tracedShadingFactors`, so a tilted panel facing away from the shade gets the credit),
+// or, when no traced factors are given, the shaded ÷ unshaded irradiation of the roof
+// analysis cells under it. Pure: no three.js.
 
 import type { WorkplaneShape } from "@/types/sketchforge";
+import { measureExposure, planeExposure } from "./bestAngle";
 import type { MonthSamples } from "./climate";
 import { findPanelType, type PanelType } from "./panelTypes";
 import { faceOutline, frameOf, heightAbovePlane, panelPose, pointInOutline, poseRectOnFrame, rectContains, toPlane, type FaceOutline, type PanelPose, type PanelRect } from "./panelLayout";
+import type { Vec3 } from "./planarFaces";
 import { pvYield } from "./pvYield";
+import type { RayScene } from "./rayScene";
 import type { FaceShading } from "./shading";
 import { compassPoint } from "./surfaces";
 import { MONTH_NAMES } from "./sunView";
@@ -101,6 +106,50 @@ export function rectShadingFactors(shading: FaceShading, rect: PanelRect): numbe
   });
 }
 
+/** How far above a panel's top its shading is traced from, metres. */
+export const PANEL_SHADING_LIFT_M = 0.05;
+
+/**
+ * Points on a panel's top to trace its shading from: the middle and four points at ±30 % of
+ * each side, lifted a little off the surface. For a wedge the points follow the sloped top.
+ */
+export function panelSamplePoints(pose: PanelPose, metresPerUnit: number): Vec3[] {
+  const n = pose.normal;
+  const lift = PANEL_SHADING_LIFT_M / metresPerUnit;
+  // In-plane directions over the footprint's x and z, scaled so a step covers the same footprint.
+  const along = (axis: Vec3, half: number): Vec3 => {
+    const d = axis[0] * n[0] + axis[1] * n[1] + axis[2] * n[2];
+    const t: Vec3 = [axis[0] - d * n[0], axis[1] - d * n[1], axis[2] - d * n[2]];
+    const length = Math.hypot(t[0], t[1], t[2]);
+    if (length < 1e-9) return [0, 0, 0];
+    const cos = (t[0] * axis[0] + t[1] * axis[1] + t[2] * axis[2]) / length;
+    const scale = (half * 0.6) / Math.max(1e-6, cos) / length;
+    return [t[0] * scale, t[1] * scale, t[2] * scale];
+  };
+  const a = along(pose.x, pose.width / 2);
+  const b = along(pose.z, pose.depth / 2);
+  const c: Vec3 = [pose.centre[0] + n[0] * lift, pose.centre[1] + n[1] * lift, pose.centre[2] + n[2] * lift];
+  const at = (i: number, j: number): Vec3 => [c[0] + a[0] * i + b[0] * j, c[1] + a[1] * i + b[1] * j, c[2] + a[2] * i + b[2] * j];
+  return [c, at(-1, -1), at(1, -1), at(-1, 1), at(1, 1)];
+}
+
+/**
+ * Shaded ÷ unshaded irradiation per month on the panel's own plane, traced from points on its
+ * top against `scene` (which should leave the panels out). 1 where the plane gets nothing.
+ */
+export function tracedShadingFactors(
+  scene: RayScene,
+  pose: PanelPose,
+  months: readonly MonthSamples[],
+  northAngleDeg: number,
+  metresPerUnit: number,
+  skyRays = 256,
+): number[] {
+  const exposure = measureExposure(scene, panelSamplePoints(pose, metresPerUnit), months, northAngleDeg, skyRays);
+  const plane = planeExposure(exposure, months, { tiltDeg: pose.tiltDeg, azimuthDeg: pose.azimuthDeg });
+  return plane.monthly.map((shaded, m) => (plane.unshadedMonthly[m] > 0 ? Math.max(0, Math.min(1, shaded / plane.unshadedMonthly[m])) : 1));
+}
+
 function nearestInsideCell(shading: FaceShading, a: number, b: number) {
   const { grid } = shading;
   let best = -1;
@@ -121,7 +170,7 @@ function nearestInsideCell(shading: FaceShading, a: number, b: number) {
 export type PanelYield = {
   id: string;
   panelTypeId: string;
-  /** Index into the analysed faces, or -1 when the panel isn't over an analysed face (then unshaded). */
+  /** Index into the analysed faces, or -1 when the panel isn't over an analysed face. */
   faceIndex: number;
   tiltDeg: number;
   azimuthDeg: number;
@@ -158,8 +207,10 @@ export type ArrayYield = {
   specificYield: number;
   /** 0–100, of the energy the same panels would make with nothing in the way. */
   shadingLossPct: number;
-  /** Panels not over an analysed face (counted unshaded). */
+  /** Panels not over an analysed face (grouped by their own angle). */
   unmatchedCount: number;
+  /** Panels with no shading at all: neither traced factors nor an analysed face under them. */
+  unshadedCount: number;
   /** Panels whose type is missing from the library (left out). */
   unknownTypeCount: number;
   groups: ArrayGroup[];
@@ -171,6 +222,12 @@ export type ArrayYieldOptions = {
   /** Highest a panel's centre may sit above a face and still count as on it, metres. Default 1.5. */
   maxHeightM?: number;
   systemLoss?: number;
+  /**
+   * Per-month shading factors traced for each panel's own plane, by panel id
+   * (`tracedShadingFactors`). A panel without one falls back to the face cells under it,
+   * and is unshaded off the analysed faces.
+   */
+  panelShading?: ReadonlyMap<string, readonly number[]>;
 };
 
 /** Yield of every placed panel, grouped by the face it sits on (or by orientation, off the analysed faces). */
@@ -198,6 +255,7 @@ export function arrayYield(
 
   let unknownTypeCount = 0;
   const results: PanelYield[] = [];
+  let unshadedCount = 0;
   for (const panel of panels) {
     const type = findPanelType(library, panel.panelTypeId);
     if (!type) {
@@ -207,8 +265,9 @@ export function arrayYield(
     const kWp = type.wattsPeak / 1000;
     const perKwp = specific(panel.tiltDeg, panel.azimuthDeg, type.tempCoefficient);
     const faceIndex = panelFaceIndex(panel, faces, maxHeight);
-    const factors = faceIndex >= 0 ? rectShadingFactors(faces[faceIndex].shading, poseRectOnFrame(faces[faceIndex].outline.frame, panel)) : null;
+    const factors = options.panelShading?.get(panel.id) ?? (faceIndex >= 0 ? rectShadingFactors(faces[faceIndex].shading, poseRectOnFrame(faces[faceIndex].outline.frame, panel)) : null);
     const unshadedMonthlyKwh = perKwp.map((value) => value * kWp);
+    if (!factors) unshadedCount += 1;
     results.push({
       id: panel.id,
       panelTypeId: panel.panelTypeId,
@@ -275,6 +334,7 @@ export function arrayYield(
     specificYield: sum.specificYield,
     shadingLossPct: sum.shadingLossPct,
     unmatchedCount: results.filter((panel) => panel.faceIndex < 0).length,
+    unshadedCount,
     unknownTypeCount,
     groups: sorted,
     panels: results,

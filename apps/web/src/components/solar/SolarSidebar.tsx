@@ -1006,11 +1006,15 @@ function YieldSection({ view, panelTypes, month, onMonthChange }: { view: SolarY
         </tbody>
       </table>
       {bestLine}
-      {result.unmatchedCount ? (
+      {result.unshadedCount ? (
         <p className="solar-hint solar-warning">
+          {result.unshadedCount} panel{result.unshadedCount === 1 ? " counts" : "s count"} as unshaded.
+        </p>
+      ) : result.unmatchedCount ? (
+        <p className="solar-hint">
           {view.analysed
-            ? `${result.unmatchedCount} panel${result.unmatchedCount === 1 ? " is" : "s are"} not on an analysed roof face, so ${result.unmatchedCount === 1 ? "it counts" : "they count"} as unshaded. Re-analyse after moving panels or the model.`
-            : "The roof isn't analysed yet, so panels count as unshaded. Analyse the roof (Roof & panels) to include shading."}
+            ? `${result.unmatchedCount} panel${result.unmatchedCount === 1 ? " is" : "s are"} not on an analysed roof face, so ${result.unmatchedCount === 1 ? "it is" : "they are"} listed by ${result.unmatchedCount === 1 ? "its" : "their"} own angle. Re-analyse after moving the model.`
+            : "The roof isn't analysed yet, so panels are listed by their own angle. Analyse the roof (Roof & panels) to group them by face."}
         </p>
       ) : null}
       {result.unknownTypeCount ? (
@@ -1018,7 +1022,7 @@ function YieldSection({ view, panelTypes, month, onMonthChange }: { view: SolarY
           {result.unknownTypeCount} panel{result.unknownTypeCount === 1 ? " has" : "s have"} a panel type that is no longer in the library and {result.unknownTypeCount === 1 ? "is" : "are"} left out.
         </p>
       ) : null}
-      <p className="solar-hint">AC energy after 14 % system losses, with each panel&apos;s temperature coefficient. Shading is the roof analysis under each panel.</p>
+      <p className="solar-hint">AC energy after 14 % system losses, with each panel&apos;s temperature coefficient. Shading is traced from each panel&apos;s own surface, so a tilted panel counts the shade the way it faces.</p>
       <button type="button" className="solar-wide-button" onClick={view.onExportCsv}>
         <Download size={14} /> Export yield CSV
       </button>

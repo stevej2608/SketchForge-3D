@@ -22,6 +22,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 9b. Phase 5: save the analysis, climate and face choices (names, enabled) in the project + `.skf`
 - [x] 9c. Phase 5: inclined panels (tilt + hinge edge on a wedge, sticky placement defaults, row spacing)
 - [x] 9d. Phase 5: best angle with shading (tilt/direction sweep, morning/afternoon split, month or season choice)
+- [x] 9e. Phase 5: panel yield traces shading from each panel's own surface and plane
 - [ ] 10. Phase 6 (later): MCP solar tools, inverter/strings, seasonal trees
 
 ## Rules

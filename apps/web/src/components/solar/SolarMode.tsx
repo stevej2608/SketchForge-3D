@@ -31,7 +31,8 @@ import {
 } from "@/lib/solar/panelMount";
 import { defaultPanelTypeId, findPanelType, panelLibrary, projectPanelTypes, type PanelType } from "@/lib/solar/panelTypes";
 import { angleReport, gridTotals, mountOptions, seasonMonths, type Season } from "@/lib/solar/bestAngle";
-import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, panelFaceIndex, placedPanels } from "@/lib/solar/panelYield";
+import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, panelFaceIndex, placedPanels, tracedShadingFactors } from "@/lib/solar/panelYield";
+import { buildRayScene } from "@/lib/solar/rayScene";
 import { analysisInputsKey, isSavableClimate, sameSavedAnalysis, savedSurfaceChoices, surfaceChoicesFromSaved, type SavedSolarAnalysis } from "@/lib/solar/projectData";
 import { cellValues, valueRange, type ShadingResult } from "@/lib/solar/shading";
 import { DEFAULT_SOLAR_SITE, metresPerModelUnit, patchSolarSite, type SolarSite } from "@/lib/solar/site";
@@ -608,9 +609,40 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
   const autoGapM = shownSpec && mount.tiltDeg > 0 && settings.rowGapM === null ? ((shownSpec.rowGapU ?? 0) + (shownSpec.rowGapV ?? 0)) * metresPerUnit : null;
 
   // ---------------------------------------------------------------- yield
+  // Bumped whenever the building (not the panels) changes: rebuilds the shadow scene and
+  // shows an old best-angle result as out of date.
+  const sceneVersion = useRef({ shapes: buildingShapes, version: 0 });
+  if (!sameItems(sceneVersion.current.shapes, buildingShapes)) sceneVersion.current = { shapes: buildingShapes, version: sceneVersion.current.version + 1 };
+  const sceneVersionNumber = sceneVersion.current.version;
+  // Each panel's shading is traced from its own top for its own plane (a few ms a panel),
+  // so a tilted panel is credited for which way it faces the shade. Cached per panel pose.
+  const shadowScene = useMemo(
+    () => buildRayScene(scenePositions(sceneVersion.current.shapes)),
+    // The building's version, not the shapes array (which changes with every panel).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sceneVersionNumber],
+  );
+  const shadingCache = useRef<{ base: string; factors: Map<string, number[]> }>({ base: "", factors: new Map() });
+  const panelShading = useMemo(() => {
+    if (!samples) return undefined;
+    const base = `${sceneVersionNumber}|${site.northAngleDeg}|${metresPerUnit}|${climate?.source}|${climate?.retrievedAt ?? ""}|${latitude},${longitude}`;
+    if (shadingCache.current.base !== base) shadingCache.current = { base, factors: new Map() };
+    const cache = shadingCache.current.factors;
+    const out = new Map<string, number[]>();
+    for (const panel of panels) {
+      const key = [...panel.centre, ...panel.normal].map((v) => v.toFixed(4)).join(",") + `|${panel.width.toFixed(4)}|${panel.depth.toFixed(4)}`;
+      let factors = cache.get(key);
+      if (!factors) {
+        factors = tracedShadingFactors(shadowScene, panel, samples, site.northAngleDeg, metresPerUnit);
+        cache.set(key, factors);
+      }
+      out.set(panel.id, factors);
+    }
+    return out;
+  }, [samples, panels, shadowScene, sceneVersionNumber, site.northAngleDeg, metresPerUnit, climate, latitude, longitude]);
   const yieldResult = useMemo(
-    () => (samples ? arrayYield(panels, panelTypes, samples, faces, { metresPerUnit, maxHeightM: 1.5 }) : null),
-    [samples, panels, panelTypes, faces, metresPerUnit],
+    () => (samples ? arrayYield(panels, panelTypes, samples, faces, { metresPerUnit, maxHeightM: 1.5, panelShading }) : null),
+    [samples, panels, panelTypes, faces, metresPerUnit, panelShading],
   );
   const faceNames = useMemo(() => surfaces.map((surface) => surface.name), [surfaces]);
 
@@ -620,10 +652,6 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
   const bestAngle = useSolarBestAngle();
   const [angleSeason, setAngleSeason] = useState<Season>("year");
   const [angleCustomMonths, setAngleCustomMonths] = useState<number[]>(() => seasonMonths("winter", latitude));
-  // Bumped whenever the building (not the panels) changes, so an old result shows as out of date.
-  const sceneVersion = useRef({ shapes: buildingShapes, version: 0 });
-  if (!sameItems(sceneVersion.current.shapes, buildingShapes)) sceneVersion.current = { shapes: buildingShapes, version: sceneVersion.current.version + 1 };
-  const sceneVersionNumber = sceneVersion.current.version;
   const angleTarget = useMemo<BestAngleTarget | null>(() => {
     const lift = ANGLE_POINT_LIFT_M / metresPerUnit;
     const base = `${sceneVersionNumber}|${latitude},${longitude},${site.northAngleDeg}|${metresPerUnit}`;
