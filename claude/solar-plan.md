@@ -1,0 +1,183 @@
+# SketchForge Solar — recommendation & phased plan
+
+## Context
+You want to plan solar panels: sun position through the year, panel placement on buildings, and month-by-month energy yield. The question is whether to (a) add this to SketchForge 3D as an add-on, or (b) strip SketchForge back to the desktop shell and build a solar-only app (as the PCB spin-off apparently did).
+
+## Reference: what SunTrace3D's viewer does (suntrace3d.com/viewer)
+- **Scene:** a 3D city model for a location (Google tiles / OpenStreetMap), plus a "Build" configurator for simple parametric houses (type, floors, width/depth, roof: flat/gable/hip/mansard, pitch) and obstacles (trees, chimneys, fences)
+- **Sun simulation:** a sun-path arc drawn over the scene with 9AM/12PM/3PM labels, real-time shadows, and a compass
+- **Time bar** along the bottom:
+  - a time-of-day slider with the sunrise and sunset times marked (e.g. 07:56 and 15:53)
+  - ±1 hour buttons and Play with a speed control (300×)
+  - a month picker
+- **Panels:** "Place Panels" mode clicks onto roof surfaces (single panel or rectangle fill). Panel type sets W, efficiency, size and temperature coefficient. Shows tilt and azimuth per panel.
+- **Analysis:** a Monthly Energy Yield bar chart (Jan–Dec), annual kWh, specific yield (kWh/kWp), shading loss %, an optimal tilt/direction hint, and a sunlight heatmap. Cloud and temperature derating use **NASA POWER** climate data (a free API, 22-year averages).
+
+**Scope decision (yours):** no map, city model or terrain. The scene is a self-contained SketchForge model built in the editor:
+- the house, e.g. a semi-detached house with its attached neighbour half
+- nearby trees, a garage, fences and neighbouring buildings, all modelled as ordinary shapes
+
+Every shape in the scene casts shadows. Panels are the surfaces that receive the analysis. The only real-world inputs are the site's latitude/longitude, which way north points in the scene, and monthly climate data. Everything else in the SunTrace list maps onto the phases below.
+
+## Reference model: "Simple Solar" (shared on debian-server)
+- **What it is:** a pitched-roof house with extensions and a row of about 12 conifers to one side. Everything is one imported **STL mesh**: 5,808 triangles, `kind: "mesh"`, about 205 × 335 × 80 units, workspace at "1:1 (millimeters)".
+- **Scale:** the model is drawn to scale, not life size: 1 unit = 0.1 m, which gives roughly 20 × 33 m with an 8 m ridge. This is the 1:100 convention, handled by a new workspace scale option (see below).
+- **Picking surfaces:** the house and trees are one merged mesh, so the analysis can't treat whole shapes as surfaces. It must:
+  - group triangles into planar **faces** by normal and plane offset (each roof pitch becomes one face)
+  - let you click a face to make it a "solar surface" or to put panels on it
+  - work the same way for native SketchForge shapes
+- **Shadows:** every visible mesh, imported or native, casts shadows. The trees are treated as solid. A canopy transparency factor can come later.
+
+## Recommendation: add-on, kept isolated (don't strip)
+Solar planning is a 3D geometry problem: roof pitches, orientation, shading from chimneys, trees and neighbouring buildings, and where panels sit. That is exactly what SketchForge already does. A PCB editor is essentially 2D and has no use for a 3D CAD kernel. A solar planner does, so the PCB precedent doesn't apply here.
+
+What the codebase gives you for free:
+- A 3D modeller with a `roof` / `roundRoof` / `wedge` / `box` primitives and sketch-extrude, which is enough for simple building outlines (`types/sketchforge.ts` `ShapeKind`)
+- Three.js viewport plus `three-mesh-bvh` accelerated raycasting, which is already imported in `WorkplaneViewport.tsx`. That is the core of shading analysis.
+- Projects in IndexedDB with the `.skf` package format, Electron desktop packaging, an MCP bridge, and Vitest
+- A `meters` scale option (`lib/measurementUnits.ts`)
+
+If you stripped it down, you would end up rebuilding most of this.
+
+What makes the add-on harder:
+- There is no plugin or extension system. You would add the solar feature directly to the code.
+- The two main files are very large: `SketchForgeEditor.tsx` (~10.4k lines) and `WorkplaneViewport.tsx` (~8k lines).
+- The geometry builders (`createRoofGeometry` etc.) are private inside `WorkplaneViewport.tsx`.
+
+> **STJ:** Refactor `WorkplaneViewport.tsx`, split out the geometry builders?
+>
+> **Claude:** Yes, but split out only the geometry block, not a general refactor. The shape → geometry code is one block of about 680 lines (`WorkplaneViewport.tsx` ~7334–8010). It has two parts:
+> - `createShapeObject` with its `switch (shape.kind)`
+> - the pure builders: `createRoofGeometry`, `createWedgeGeometry`, `createPyramidGeometry`, `taperGeometryForShape`, `putGeometryOnBase`, the imported-mesh cache and so on
+>
+> Move the pure builders into `lib/shapeGeometry.ts` and add one entry point, `buildShapeGeometry(shape): THREE.BufferGeometry`. `createShapeObject` stays in the viewport and keeps its materials, edges and image-plate code, calling the new function for the geometry. That gives the solar code what it needs (world-space triangles without a viewport).
+>
+> Two reasons not to go further. Each extra line moved out of the 8k-line file is a line that will conflict when you merge upstream changes. And this one extraction is clean enough to offer upstream as a PR, which would remove that conflict cost entirely.
+
+- Limits are sized for 3D printing: `MAX_CUSTOM_SHAPE_DIMENSION = 2000` and the workplane max is 5000 (`lib/workplaneSettings.ts`).
+- **Correction to my earlier note:** the existing "1:1000 (meters)" option does *not* make 1 unit = 1 m. Model units are always mm, and that option only displays mm ÷ 1000. A real-size 10 m house would be 10,000 units, which is over both limits. So the current options don't work for houses.
+
+> **STJ:** TinkerCad has a scale setting of 1 to 100 mm which I've found ideal for houses.
+>
+> **Claude:** Agreed. That matches how Simple Solar is already drawn (205 × 335 mm on the plane ≈ 20.5 × 33.5 m). The plan is to:
+> - Add a metric scale option, **"1:100 (architectural, m)"**, to `METRIC_SCALE_OPTIONS` in `lib/measurementUnits.ts`, with `displayLabel: "m"` and `millimetersPerDisplayUnit: 10`. One model mm then displays as 0.1 m, so a 2 m-limit shape becomes 200 m and the 450 mm workplane becomes 45 m. That is plenty for a house and garden.
+> - Not reuse the label "1:100 (meters)". `normalizeScaleForUnits` already rewrites that legacy label to "1:1000 (meters)", so upstream must have tried it once and dropped it.
+> - **Drop the separate "metres per model unit" site setting.** The solar code takes real metres from the workspace scale (`lengthDisplayUnit(workspace).millimetersPerUnit`), so there is only one source of truth.
+> - Small enough to offer upstream as its own PR, since it's useful for any architectural model.
+
+**Isolation rule:** put almost all new code in `apps/web/src/lib/solar/` and `apps/web/src/components/solar/`. Keep edits to the large upstream files to small, well-marked hook points. Then you can keep pulling upstream (`Formsmith746/SketchForge-3D`) fixes with few merge conflicts. Add `upstream` as a git remote.
+
+## Phases
+
+> **STJ:** Mock a demo of the additional 'solar' GUI elements first.
+>
+> **Claude:** Agreed. It becomes the new first phase (M, below). I'd build the mock inside the real app rather than as a separate HTML page. The components become the real UI later, and you see them on top of your actual model, with the real toolbar and theme. Each mock component reads from one fake-data file, so swapping in the real engine later means replacing only that file.
+
+### M. Clickable GUI mock-up (no solar maths yet)
+- Add a **Solar** button in the toolbar's MANAGE area. It toggles a solar mode, kept in one state flag in `SketchForgeEditor.tsx`.
+- In solar mode, show:
+  - **`components/solar/SolarTimeBar.tsx`**: a bottom bar with a month picker, a time-of-day slider with sunrise and sunset markers, ±1 h buttons, Play/pause and a speed control. It moves a plain directional light, so the shadows already move, though the sun angles are only approximate.
+  - **`components/solar/SolarSidebar.tsx`**, a right-hand panel with these sections:
+    - Site: latitude/longitude, north arrow angle, and the scale read-only from the workspace
+    - Panel library (see the panel types under phase 5)
+    - Surfaces/panels list
+    - Monthly yield bar chart, annual kWh, specific yield and shading loss, all from fake numbers
+  - **`components/solar/SunOverlay.tsx`**: the sun-path arc with hour labels and a compass rose (it can draw a fixed arc at this stage)
+- All numbers come from `lib/solar/mockData.ts`.
+- **Done when:** you can open Simple Solar, switch to solar mode, scrub through months and hours, open every panel, and judge the layout before any engine work starts.
+
+### 0. Small enabling refactor
+- Move the shape → `THREE.BufferGeometry` builders out of `WorkplaneViewport.tsx` into `lib/shapeGeometry.ts`, as described above. You could also offer this to upstream as a PR.
+- Add the "1:100 (architectural, m)" scale option.
+
+### 1. Pure solar engine: `lib/solar/` (unit tested, no UI)
+- `sunPosition.ts`: NOAA/SPA solar azimuth and elevation from latitude, longitude, date/time and timezone
+- `irradiance.ts`: beam and diffuse irradiance on a plane with a given tilt and azimuth (isotropic sky first, Perez model later)
+- `climate.ts`: monthly irradiation inputs:
+  - clear-sky as the default
+  - monthly cloud and temperature derating from NASA POWER (as SunTrace does) or PVGIS, fetched once per site and cached in the project
+  - CSV import as an offline fallback
+- `pvYield.ts`: kWp, panel efficiency, temperature and system losses → kWh per month and per year
+- Tests in `tests/unit/solar*.test.ts`, checked against published PVGIS figures for a known site
+
+### 2. Site settings
+- Add an optional `site` block (latitude, longitude, timezone, north offset of the scene; the scale comes from the workspace's own setting) to the project/workspace settings and to the `.skf` schema (`lib/skfProject.ts`, `docs/SKF_PROJECT_FORMAT.md`), staying backward compatible.
+- Add a site panel to the workspace settings modal.
+
+### 3. Sun visualisation in the viewport
+This is the first visible milestone and matches the SunTrace viewer.
+- Add a "Solar" view toggle with:
+  - a directional sun light with shadow maps, and a ground plane that receives the shadows
+  - the sun-path arc with hour labels and a N/E/S/W compass
+- Add a bottom time bar with:
+  - a month picker and a time-of-day slider with sunrise and sunset marked
+  - ±1 h step buttons and Play/pause with an animation speed control
+- New files: `components/solar/SunOverlay.tsx` and `components/solar/SolarTimeBar.tsx`. Each needs one mount point in `WorkplaneViewport.tsx`.
+
+### 4. Surface analysis and heat map
+- Add `lib/solar/planarFaces.ts`. It takes the world-space triangles of any shape, imported STL included, and groups them into planar faces (by normal and plane offset). It reports each face's tilt, azimuth and area in m², using the model scale. Unit test it on the Simple Solar STL.
+- Click a face to mark it as a solar surface, then spread sample points across it.
+- For each month, take hourly sun positions and raycast with BVH against the whole scene for shading. Add up the irradiance per sample.
+- Show the result as vertex colours (heat map), and show a monthly kWh/m² chart and table per surface.
+- Run this in a Web Worker, following the pattern in `workers/*.worker.ts`.
+
+### 5. Panels and yield
+- Add a `solarPanel` shape kind: a thin box with panel properties (Wp, efficiency, temperature coefficient, size).
+- Add a "Place Panels" mode: click a roof face to snap a panel onto it, inheriting the face's tilt and azimuth, or drag a rectangle to fill it with panels.
+- Add a Solar sidebar with:
+  - a monthly yield bar chart and annual kWh
+  - specific yield, shading loss %, and optimal tilt/direction
+  - CSV export
+- Add a few quick "site object" presets as ordinary grouped shapes:
+  - a tree (cylinder trunk + sphere or cone canopy)
+  - a hedge or fence (box)
+  - a chimney (box)
+- Optionally add a parametric "house" helper (footprint, floors, roof type and pitch) built from the existing `box` and `roof` primitives, like SunTrace's Build mode.
+
+> **STJ:** User needs to be able to clone, rename and edit panel parameters.
+>
+> **Claude:** Agreed. This becomes a **panel type library**:
+> - **`PanelType`:** `{ id, name, wattsPeak, efficiency, width, height, tempCoefficient, colour }`. Each placed `solarPanel` shape stores only a `panelTypeId`, so editing a type updates every panel that uses it. You can also override orientation per panel.
+> - **Library UI:** the sidebar lists the types with Clone, Rename, Edit and Delete. Delete is blocked while a type is in use, or it offers to switch those panels to another type. "Clone" is how you make a variant, e.g. "400 W (my installer's quote)".
+> - **Where it's stored:**
+>   - the project's library goes in the `.skf` `site` block, so a project carries its own panel specs
+>   - a few built-in starter types are read-only, but you can clone them
+>   - an optional "save to my defaults" in app settings (IndexedDB) copies a type into new projects
+> - **Lib file:** `lib/solar/panelTypes.ts` holds pure functions for clone, rename, validate and in-use checks, with unit tests.
+> - The phase M mock-up already includes this library UI, working on fake data.
+
+### 6. Later
+- MCP tools such as `solar_analyse`
+- Inverter and string modelling
+- Seasonal trees: deciduous canopies that cast lighter shadows in winter
+
+## Sessions
+
+Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loaded, reads just its own phase above, and ends with one commit. Sessions on the same row group can run in parallel, because they touch different files.
+
+| # | Session | Prompt to paste | Depends on | Status / notes for next session |
+|---|---------|-----------------|-----------|------|
+| 1 | GUI mock-up | "Do phase M of claude/solar-plan.md" | – | |
+| 2a | Geometry split | "Do phase 0, geometry split only" | – | |
+| 2b | 1:100 scale | "Do phase 0, 1:100 scale option only" | – | |
+| 2c | Solar engine | "Do phase 1 (lib/solar engine + tests)" | – | |
+| 3 | Site settings | "Do phase 2" | 1 | |
+| 4 | Real sun view | "Do phase 3: replace the mock sun/time bar with the engine" | 1, 2c, 3 | |
+| 5 | Planar faces | "Do phase 4, planarFaces.ts + tests only" | 2a | |
+| 6 | Shading + heat map | "Do phase 4, shading worker + heat map" | 4, 5 | |
+| 7 | Panel library | "Do phase 5, panel types library" | 1, 3 | |
+| 8 | Place panels + yield | "Do phase 5, Place Panels mode + yield sidebar" | 6, 7 | |
+| 9 | Site presets | "Do phase 5, tree/fence/chimney presets (+ house helper)" | – | |
+
+Tips for keeping token use low:
+- **One session per row.** Start each with `/clear` or a new session, never by continuing a long one.
+- Paste the short prompt only. The session finds everything else through `CLAUDE.md` and the plan.
+- Sessions 1, 2a, 2b, 2c and 9 are independent. If you run them in parallel, give each its own git worktree.
+- Treat session 2c as the base for everything else. It's pure maths, so it's cheap and well tested.
+- Use a cheaper model for the mechanical ones (2a, 2b, 9). Keep the stronger model for 1, 6 and 8.
+- Ask for a review in its own short session (`/code-review`) after a group lands, not inside the build session.
+
+## Verification
+- `npm run typecheck && npm test` passes. Solar engine results are within a few % of PVGIS for a reference site and orientation.
+- `npm run dev`: open "Simple Solar" (or build a simple house with a roof), set the site, scrub the sun slider and check the shadows look right, then run the analysis and compare the monthly totals with PVGIS.
+- `npm run desktop:dev` works. An older `.skf` file still opens, and a new one round-trips with its site data.
