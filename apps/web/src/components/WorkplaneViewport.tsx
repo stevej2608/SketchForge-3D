@@ -6,18 +6,9 @@ import * as THREE from "three";
 import { Brush, Evaluator, HOLLOW_INTERSECTION } from "three-bvh-csg";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
-import { FontLoader, type Font, type FontData } from "three/examples/jsm/loaders/FontLoader.js";
-import droidMonoFontJson from "three/examples/fonts/droid/droid_sans_mono_regular.typeface.json";
-import droidSansBoldFontJson from "three/examples/fonts/droid/droid_sans_bold.typeface.json";
-import droidSerifBoldFontJson from "three/examples/fonts/droid/droid_serif_bold.typeface.json";
-import gentilisBoldFontJson from "three/examples/fonts/gentilis_bold.typeface.json";
-import helvetikerBoldFontJson from "three/examples/fonts/helvetiker_bold.typeface.json";
-import optimerBoldFontJson from "three/examples/fonts/optimer_bold.typeface.json";
 import { AlignOverlay, MirrorOverlay, type AlignOverlayState, type MirrorOverlayState } from "@/components/workplane/ActionOverlays";
 import { MoveDimensionOverlay } from "@/components/workplane/MoveDimensionOverlay";
 import { ShapeInspector, SnapGridControl, type ShapeInspectorUpdateOptions } from "@/components/workplane/ShapeInspector";
@@ -27,7 +18,6 @@ import { WorkspaceSettingsModal } from "@/components/workplane/WorkspaceSettings
 import type { AppThemePreference, ResolvedAppTheme } from "@/lib/appTheme";
 import type { ChallengeTutorialId } from "@/lib/challenges";
 import { cadModifierPrimitiveForBakedShape, cadTransformFromMatrix, cadTransformToMatrix } from "@/lib/cadBakeMetadata";
-import { createGearGeometry } from "@/lib/gearGeometry";
 import { parseMeasurementInput } from "@/lib/measurementUnits";
 import { createMoveDimensionOverlay, type MoveDimensionAxis, type MoveDimensionOverlayData } from "@/lib/moveDimensionLines";
 import {
@@ -41,12 +31,11 @@ import {
   type PlacementPoint,
   type PlacementWorkplane,
 } from "@/lib/placementWorkplane";
-import { regularPolygonFootprintScale } from "@/lib/regularPolygonFootprint";
 import { projectThumbnailDimensions } from "@/lib/projectThumbnail";
+import { getImportedMeshCache, prepareShapeGeometry, putGeometryOnBase, shapeGeometrySource } from "@/lib/shapeGeometry";
 import { canBeginShapeDrag, DEFAULT_SNAP_GRID, DEFAULT_WORKPLANE_WORKSPACE, normalizeSnapGrid, normalizeWorkspaceSettings, shapeDimensionLimit, workplaneSettingsFingerprint, workspaceHydrationSyncDecision } from "@/lib/workplaneSettings";
 import { interiorWorkplaneGridCoordinates, workplaneThemePalette, WORKPLANE_LINE_ELEVATION, WORKPLANE_MAJOR_GRID_INTERVAL } from "@/lib/workplaneGrid";
 import { cleanNearZero, cleanRotationDegrees, fallbackSolidColor, mirroredAxisCount, mirrorSign, preservesEdgeTreatmentSize, proportionalResizeScale, resizedImportedCoordinates, resizedImportedMeshPositions, resizedShapeSize, shapeDepth, shapeHasTaper, shapeOverallFootprintDimensions, shapeTaperDimensions, shapeTaperScaleAt, shapeWidth } from "@/lib/workplaneShapes";
-import { sphereTessellation } from "@/lib/sphereTessellation";
 import type { SketchForgeMcpViewFace } from "@/lib/sketchforgeMcpProtocol";
 import {
   TransformOverlay,
@@ -123,21 +112,6 @@ const SHAPE_KINDS = new Set<ShapeAsset["kind"]>([
   "icosahedron",
   "mesh",
 ]);
-const fontLoader = new FontLoader();
-const textFonts: Record<string, Font> = {
-  Multilanguage: fontLoader.parse(helvetikerBoldFontJson as FontData),
-  Sans: fontLoader.parse(droidSansBoldFontJson as FontData),
-  Serif: fontLoader.parse(droidSerifBoldFontJson as FontData),
-  Script: fontLoader.parse(gentilisBoldFontJson as FontData),
-  Monospace: fontLoader.parse(droidMonoFontJson as FontData),
-  Rounded: fontLoader.parse(optimerBoldFontJson as FontData),
-  Stencil: fontLoader.parse(helvetikerBoldFontJson as FontData),
-};
-const importedGeometryCache = new WeakMap<
-  NonNullable<WorkplaneShape["importedMesh"]>,
-  { geometry: THREE.BufferGeometry; edges: Map<number, THREE.EdgesGeometry> }
->();
-const preservedImportedGeometryCache = new WeakMap<WorkplaneShape, THREE.BufferGeometry>();
 const MAX_SHARED_SHAPE_GEOMETRIES = 192;
 const MAX_SHARED_SHAPE_MATERIALS = 128;
 const sharedShapeGeometryCache = new Map<string, { geometry: THREE.BufferGeometry; users: number }>();
@@ -7401,123 +7375,10 @@ function createShapeObject(
 
   const material = sharedShapeMaterial(shape);
 
-  const width = shapeWidth(shape);
-  const depth = shapeDepth(shape);
-  const size = Math.min(width, depth);
-  const height = shape.height;
-  const geometryCacheKey = shapeGeometrySignature(shape);
-
-  switch (shape.kind) {
-    case "box":
-      addMesh(
-        group,
-        sharedShapeGeometry(
-          geometryCacheKey,
-          () => shape.radius && shape.radius > 0
-            ? new RoundedBoxGeometry(width, height, depth, Math.max(1, shape.steps ?? 10), shape.radius)
-            : new THREE.BoxGeometry(1, 1, 1),
-        ),
-        shape.imagePlate && !shape.hole ? createImagePlateMaterials(shape, material, onTextureReady) : material,
-        shape,
-        undefined,
-        undefined,
-        shape.radius && shape.radius > 0 ? undefined : new THREE.Vector3(width, height, depth),
-      );
-      break;
-    case "cylinder":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.CylinderGeometry(1, 1, 1, shape.sides ?? 96, shape.segments ?? 1)), material, shape, undefined, undefined, new THREE.Vector3(width / 2, height, depth / 2));
-      break;
-    case "sphere": {
-      const { widthSegments, heightSegments } = sphereTessellation(shape.steps);
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.SphereGeometry(1, widthSegments, heightSegments)), material, shape, undefined, undefined, new THREE.Vector3(width / 2, height / 2, depth / 2));
-      break;
-    }
-    case "cone":
-      addMesh(
-        group,
-        sharedShapeGeometry(geometryCacheKey, () => new THREE.CylinderGeometry(shape.topRadius ?? 0, shape.baseRadius ?? width / 2, height, shape.sides ?? 96)),
-        material,
-        shape,
-        undefined,
-        undefined,
-        new THREE.Vector3(1, 1, depth / Math.max(0.001, width)),
-      );
-      break;
-    case "pyramid":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createPyramidGeometry(width, height, depth, shape.sides ?? 4)), material, shape);
-      break;
-    case "roof":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createRoofGeometry(width, height, depth)), material, shape);
-      break;
-    case "roundRoof":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createRoundRoofGeometry(width, height, depth, shape.sides ?? 64)), material, shape);
-      break;
-    case "halfSphere":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createHalfSphereGeometry(width, height, depth, shape.steps ?? 32)), material, shape);
-      break;
-    case "torus":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createTorusGeometry(width, height, depth)), material, shape);
-      break;
-    case "ring":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createHollowCylinderGeometry(width, height, depth, shape.bevel ?? 4, 144)), material, shape);
-      break;
-    case "tube":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createHollowCylinderGeometry(width, height, depth, shape.bevel ?? 4, 144)), material, shape);
-      break;
-    case "gear":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createGearGeometry({
-        width,
-        depth,
-        height,
-        teeth: shape.teeth,
-        toothSize: shape.toothSize,
-        toothWidth: shape.toothWidth,
-        centerHoleSize: shape.centerHoleSize,
-        gearType: shape.gearType,
-        helixAngle: shape.helixAngle,
-        helixQuality: shape.helixQuality,
-      })), material, shape);
-      break;
-    case "wedge":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => createWedgeGeometry(width, height, depth)), material, shape);
-      break;
-    case "polygon":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.CylinderGeometry(1, 1, 1, 6)), material, shape, undefined, undefined, new THREE.Vector3(width / 2, height, depth / 2));
-      break;
-    case "icosahedron":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.IcosahedronGeometry(size / 2, 1)), material, shape);
-      break;
-    case "text":
-      addTextShape(group, material, shape, geometryCacheKey);
-      break;
-    case "mesh":
-      if (shape.importedMesh) {
-        const preserveEdgeSize = preservesEdgeTreatmentSize(shape);
-        addMesh(
-          group,
-          preserveEdgeSize ? getPreservedImportedMeshGeometry(shape) : getImportedMeshGeometry(shape.importedMesh),
-          material,
-          shape,
-          undefined,
-          undefined,
-          preserveEdgeSize ? undefined : new THREE.Vector3(
-            width / Math.max(0.001, shape.importedMesh.baseWidth),
-            height / Math.max(0.001, shape.importedMesh.baseHeight),
-            depth / Math.max(0.001, shape.importedMesh.baseDepth),
-          ),
-        );
-      } else {
-        addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.BoxGeometry(size, Math.max(3, height * 0.35), size * 0.72)), material, shape);
-      }
-      break;
-    case "scribble":
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.TorusKnotGeometry(size * 0.22, size * 0.055, 120, 12)), material, shape);
-      break;
-    case "sketch":
-    default:
-      addMesh(group, sharedShapeGeometry(geometryCacheKey, () => new THREE.BoxGeometry(size, Math.max(3, height * 0.35), size * 0.72)), material, shape);
-      break;
-  }
+  const source = shapeGeometrySource(shape);
+  const geometry = source.shared ? sharedShapeGeometry(shapeGeometrySignature(shape), source.build) : source.build();
+  const meshMaterial = shape.kind === "box" && shape.imagePlate && !shape.hole ? createImagePlateMaterials(shape, material, onTextureReady) : material;
+  addMesh(group, geometry, meshMaterial, shape, undefined, undefined, source.scale);
 
   group.traverse((child) => {
     child.userData.shapeId = shape.id;
@@ -7560,38 +7421,6 @@ function createImagePlateMaterials(shape: WorkplaneShape, sideMaterial: THREE.Me
     sideMaterials[3],
     sideMaterials[4],
   ];
-}
-
-function taperGeometryForShape(geometry: THREE.BufferGeometry, shape: WorkplaneShape) {
-  if (!shapeHasTaper(shape)) return geometry;
-  const tapered = geometry.userData.cached ? geometry.clone() : geometry;
-  if (tapered !== geometry) {
-    tapered.userData = {};
-  }
-  tapered.computeBoundingBox();
-  const box = tapered.boundingBox;
-  const position = tapered.getAttribute("position");
-  if (!box || !position) return tapered;
-  const height = Math.max(1e-6, box.max.y - box.min.y);
-  const centerX = (box.min.x + box.max.x) / 2;
-  const centerZ = (box.min.z + box.max.z) / 2;
-  for (let index = 0; index < position.count; index += 1) {
-    const y = position.getY(index);
-    const normalizedHeight = (y - box.min.y) / height;
-    const widthScale = shapeTaperScaleAt(shape, normalizedHeight, "width");
-    const depthScale = shapeTaperScaleAt(shape, normalizedHeight, "depth");
-    position.setXYZ(
-      index,
-      centerX + (position.getX(index) - centerX) * widthScale,
-      y,
-      centerZ + (position.getZ(index) - centerZ) * depthScale,
-    );
-  }
-  position.needsUpdate = true;
-  tapered.computeVertexNormals();
-  tapered.computeBoundingBox();
-  tapered.computeBoundingSphere();
-  return tapered;
 }
 
 function applyGroupedContentTaper(content: THREE.Group, shape: WorkplaneShape, baseBounds: THREE.Box3) {
@@ -7648,8 +7477,7 @@ function addMesh(
   rotation?: THREE.Euler,
   scale?: THREE.Vector3,
 ) {
-  const based = geometry.userData.cached ? geometry : putGeometryOnBase(geometry);
-  const prepared = taperGeometryForShape(based, shape);
+  const prepared = prepareShapeGeometry(geometry, shape);
   const mesh = new THREE.Mesh(prepared, material);
   mesh.userData.shapeSurface = true;
   retainSharedShapeGeometry(mesh, prepared);
@@ -7719,42 +7547,6 @@ function addCadDisplayEdges(group: THREE.Group, shape: WorkplaneShape, color: st
   });
 }
 
-function getImportedMeshCache(mesh: NonNullable<WorkplaneShape["importedMesh"]>) {
-  const cached = importedGeometryCache.get(mesh);
-  if (cached) {
-    return cached;
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
-  if (mesh.normals && mesh.normals.length === mesh.positions.length) {
-    geometry.setAttribute("normal", new THREE.Float32BufferAttribute(mesh.normals, 3));
-  } else {
-    geometry.computeVertexNormals();
-  }
-  putGeometryOnBase(geometry);
-  geometry.userData.cached = true;
-  const next = { geometry, edges: new Map<number, THREE.EdgesGeometry>() };
-  importedGeometryCache.set(mesh, next);
-  return next;
-}
-
-function getImportedMeshGeometry(mesh: NonNullable<WorkplaneShape["importedMesh"]>) {
-  return getImportedMeshCache(mesh).geometry;
-}
-
-function getPreservedImportedMeshGeometry(shape: WorkplaneShape) {
-  const cached = preservedImportedGeometryCache.get(shape);
-  if (cached) return cached;
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(resizedImportedMeshPositions(shape), 3));
-  geometry.computeVertexNormals();
-  putGeometryOnBase(geometry);
-  geometry.userData.cached = true;
-  preservedImportedGeometryCache.set(shape, geometry);
-  return geometry;
-}
-
 function getEdgesGeometry(shape: WorkplaneShape, geometry: THREE.BufferGeometry, threshold: number) {
   const importedCache = shape.importedMesh && !preservesEdgeTreatmentSize(shape) && !shapeHasTaper(shape)
     ? getImportedMeshCache(shape.importedMesh).edges
@@ -7782,247 +7574,6 @@ function setComplexEdgeVisibility(object: THREE.Object3D, visible: boolean) {
       child.visible = visible;
     }
   });
-}
-
-function addTextShape(group: THREE.Group, material: THREE.MeshStandardMaterial, shape: WorkplaneShape, geometryCacheKey: string) {
-  const geometry = sharedShapeGeometry(geometryCacheKey, () => {
-    const text = (shape.text ?? "TEXT").trim() || " ";
-    const bevel = clamp(shape.bevel ?? 0, 0, 8);
-    const fontName = shape.font ?? "Multilanguage";
-    const next = new TextGeometry(text, {
-      font: textFonts[fontName] ?? textFonts.Multilanguage,
-      size: 20,
-      depth: shape.height,
-      curveSegments: fontName === "Stencil" ? 1 : 8,
-      bevelEnabled: bevel > 0,
-      bevelThickness: bevel * 0.22,
-      bevelSize: bevel * 0.16,
-      bevelSegments: Math.max(1, shape.segments ?? 0),
-    });
-
-    next.computeBoundingBox();
-    const box = next.boundingBox;
-    if (box) {
-      const textWidth = Math.max(1, box.max.x - box.min.x);
-      const textDepth = Math.max(1, box.max.y - box.min.y);
-      const scale = Math.min(shapeWidth(shape) / textWidth, shapeDepth(shape) / textDepth);
-      next.scale(scale, scale, 1);
-    }
-
-    next.rotateX(-Math.PI / 2);
-    next.computeBoundingBox();
-    const rotatedBox = next.boundingBox;
-    if (rotatedBox) {
-      next.translate(
-        -(rotatedBox.min.x + rotatedBox.max.x) / 2,
-        -rotatedBox.min.y,
-        -(rotatedBox.min.z + rotatedBox.max.z) / 2,
-      );
-    }
-    return next;
-  });
-  addMesh(group, geometry, material, shape);
-}
-
-function putGeometryOnBase(geometry: THREE.BufferGeometry) {
-  geometry.computeVertexNormals();
-  geometry.computeBoundingBox();
-  const minY = geometry.boundingBox?.min.y ?? 0;
-  geometry.translate(0, -minY, 0);
-  return geometry;
-}
-
-function createRoofGeometry(width: number, height: number, depth: number) {
-  const w = width / 2;
-  const d = depth / 2;
-  const vertices = new Float32Array([
-    -w, 0, -d, w, 0, -d, 0, height, -d,
-    -w, 0, d, w, 0, d, 0, height, d,
-  ]);
-  const indices = [
-    0, 2, 1,
-    3, 4, 5,
-    0, 1, 4, 0, 4, 3,
-    0, 3, 5, 0, 5, 2,
-    1, 2, 5, 1, 5, 4,
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-  geometry.setIndex(indices);
-  return geometry.toNonIndexed();
-}
-
-function createWedgeGeometry(width: number, height: number, depth: number) {
-  const w = width / 2;
-  const d = depth / 2;
-  const vertices = new Float32Array([
-    -w, 0, -d, w, 0, -d, w, height, -d,
-    -w, 0, d, w, 0, d, w, height, d,
-  ]);
-  const indices = [
-    0, 2, 1,
-    3, 4, 5,
-    0, 1, 4, 0, 4, 3,
-    1, 2, 5, 1, 5, 4,
-    0, 3, 5, 0, 5, 2,
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-  geometry.setIndex(indices);
-  return geometry.toNonIndexed();
-}
-
-function createPyramidGeometry(width: number, height: number, depth: number, sides = 4) {
-  const count = Math.max(3, Math.round(sides));
-  if (count !== 4) {
-    const footprintScale = regularPolygonFootprintScale(width, depth, count);
-    const geometry = new THREE.ConeGeometry(1, height, count);
-    geometry.scale(footprintScale.x, 1, footprintScale.z);
-    geometry.translate(footprintScale.offsetX, height / 2, footprintScale.offsetZ);
-    return geometry.toNonIndexed();
-  }
-
-  const w = width / 2;
-  const d = depth / 2;
-  const vertices = new Float32Array([
-    -w, 0, -d, w, 0, -d, w, 0, d, -w, 0, d,
-    0, height, 0,
-  ]);
-  const indices = [
-    0, 1, 2, 0, 2, 3,
-    0, 4, 1,
-    1, 4, 2,
-    2, 4, 3,
-    3, 4, 0,
-  ];
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(vertices, 3));
-  geometry.setIndex(indices);
-  return geometry.toNonIndexed();
-}
-
-function createTorusGeometry(width: number, height: number, depth: number) {
-  const tubeRadius = Math.max(0.1, height / 2);
-  const majorRadius = Math.max(0.2, Math.min(width, depth) / 2 - tubeRadius);
-  const geometry = new THREE.TorusGeometry(majorRadius, tubeRadius, 36, 144);
-  geometry.rotateX(Math.PI / 2);
-  const outerDiameter = (majorRadius + tubeRadius) * 2;
-  geometry.scale(width / outerDiameter, 1, depth / outerDiameter);
-  return geometry.toNonIndexed();
-}
-
-function createHollowCylinderGeometry(width: number, height: number, depth: number, thickness: number, segments = 96) {
-  const outerX = width / 2;
-  const outerZ = depth / 2;
-  const safeThickness = clamp(thickness, 0.1, Math.max(0.1, Math.min(outerX, outerZ) - 0.1));
-  const innerX = Math.max(0.1, outerX - safeThickness);
-  const innerZ = Math.max(0.1, outerZ - safeThickness);
-  const count = Math.max(12, Math.round(segments));
-  const positions: number[] = [];
-  const point = (rx: number, rz: number, y: number, index: number): [number, number, number] => {
-    const angle = (index / count) * Math.PI * 2;
-    return [Math.cos(angle) * rx, y, Math.sin(angle) * rz];
-  };
-  const addTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => positions.push(...a, ...b, ...c);
-  const addQuad = (a: [number, number, number], b: [number, number, number], c: [number, number, number], d: [number, number, number]) => {
-    addTri(a, b, c);
-    addTri(a, c, d);
-  };
-
-  for (let index = 0; index < count; index += 1) {
-    const next = index + 1;
-    const ob0 = point(outerX, outerZ, 0, index);
-    const ob1 = point(outerX, outerZ, 0, next);
-    const ot0 = point(outerX, outerZ, height, index);
-    const ot1 = point(outerX, outerZ, height, next);
-    const ib0 = point(innerX, innerZ, 0, index);
-    const ib1 = point(innerX, innerZ, 0, next);
-    const it0 = point(innerX, innerZ, height, index);
-    const it1 = point(innerX, innerZ, height, next);
-
-    addQuad(ob0, ot0, ot1, ob1);
-    addQuad(ib1, it1, it0, ib0);
-    addQuad(ot0, it0, it1, ot1);
-    addQuad(ob0, ob1, ib1, ib0);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  return geometry;
-}
-
-function createRoundRoofGeometry(width: number, height: number, depth: number, sides = 64) {
-  const radius = width / 2;
-  const segments = Math.max(4, Math.round(sides));
-  const shape = new THREE.Shape();
-  shape.moveTo(-radius, 0);
-  shape.absarc(0, 0, radius, Math.PI, 0, true);
-  shape.lineTo(-radius, 0);
-  shape.closePath();
-
-  const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, steps: 1, curveSegments: segments });
-  geometry.translate(0, 0, -depth / 2);
-  geometry.scale(1, height / Math.max(0.001, radius), 1);
-  return geometry.toNonIndexed();
-}
-
-function createHalfSphereGeometry(width: number, height: number, depth: number, steps = 32) {
-  const lon = Math.max(8, Math.round(steps) * 2);
-  const lat = Math.max(4, Math.round(steps / 2));
-  const rx = width / 2;
-  const rz = depth / 2;
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const point = (latIndex: number, lonIndex: number): [number, number, number] => {
-    const theta = (latIndex / lat) * (Math.PI / 2);
-    const phi = ((lonIndex % lon) / lon) * Math.PI * 2;
-    const ring = Math.sin(theta);
-    return [Math.cos(phi) * rx * ring, Math.cos(theta) * height, Math.sin(phi) * rz * ring];
-  };
-  const normal = ([x, y, z]: [number, number, number]): [number, number, number] => {
-    const vector = new THREE.Vector3(x / Math.max(0.001, rx * rx), y / Math.max(0.001, height * height), z / Math.max(0.001, rz * rz)).normalize();
-    return [vector.x, vector.y, vector.z];
-  };
-  const addTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
-    positions.push(...a, ...b, ...c);
-    normals.push(...normal(a), ...normal(b), ...normal(c));
-  };
-  const addCapTri = (a: [number, number, number], b: [number, number, number], c: [number, number, number]) => {
-    positions.push(...a, ...b, ...c);
-    normals.push(0, -1, 0, 0, -1, 0, 0, -1, 0);
-  };
-
-  const top: [number, number, number] = [0, height, 0];
-  for (let xStep = 0; xStep < lon; xStep += 1) {
-    addTri(top, point(1, xStep + 1), point(1, xStep));
-  }
-
-  for (let yStep = 1; yStep < lat; yStep += 1) {
-    for (let xStep = 0; xStep < lon; xStep += 1) {
-      const next = xStep + 1;
-      const a = point(yStep, xStep);
-      const b = point(yStep, next);
-      const c = point(yStep + 1, next);
-      const d = point(yStep + 1, xStep);
-      addTri(a, c, d);
-      addTri(a, b, c);
-    }
-  }
-
-  const capY = 0;
-  const bottomCenter: [number, number, number] = [0, capY, 0];
-  const capPoint = (lonIndex: number): [number, number, number] => {
-    const phi = ((lonIndex % lon) / lon) * Math.PI * 2;
-    return [Math.cos(phi) * rx, capY, Math.sin(phi) * rz];
-  };
-  for (let xStep = 0; xStep < lon; xStep += 1) {
-    addCapTri(bottomCenter, capPoint(xStep), capPoint(xStep + 1));
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  return geometry;
 }
 
 function disposeChildren(group: THREE.Group) {
