@@ -133,6 +133,11 @@ This is the first visible milestone and matches the SunTrace viewer.
   - a hedge or fence (box)
   - a chimney (box)
 - Optionally add a parametric "house" helper (footprint, floors, roof type and pitch) built from the existing `box` and `roof` primitives, like SunTrace's Build mode.
+- Save the solar work in the project (session 9b), so a reload or closing solar mode doesn't lose it:
+  - the climate (`MonthlyClimate`, plain JSON; reuse it while `climateMatchesSite` holds)
+  - the roof analysis, or enough to rebuild it: either the `ShadingResult` or a "re-analyse on open" with a stale check
+  - the per-face choices in `SolarSurface`: `enabled`, and `name` with `customName`
+  - store them as optional `workspace` keys next to `site` and `panelTypes`, so `.skf` round-trips with no version bump, and match saved face choices to new faces the way `surfacesFromShading` already does (tilt, azimuth, area)
 
 > **STJ:** User needs to be able to clone, rename and edit panel parameters.
 >
@@ -184,11 +189,12 @@ Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loade
 | 7 | Panel library | "Do phase 5, panel types library" | 1, 3 | Done. `@/lib/solar/panelTypes`: `panelLibrary(workspace.panelTypes ?? savedDefaults)` = 3 read-only built-ins + project types; clone/rename/`updatePanelType` (clamped)/`deletePanelType(library, items, id, replacementId?)` (generic over `{panelTypeId}`, so pass placed panels too). Project types saved as optional `workspace.panelTypes` (sibling of `site`, round-trips `.skf`; `[]` = user emptied it); "my defaults" in localStorage seed projects with no key. Placed panels should store only `panelTypeId`; `tempCoefficient` is %/°C, `pvYield` wants `/100`. Surface type choices and counts still aren't persisted. |
 | 8 | Place panels + yield | "Do phase 5, Place Panels mode + yield sidebar" | 6, 7 | Done. Panels are `box` shapes with `solarPanel: { panelTypeId }` (no new shape kind; `.skf` keeps the key), left out of the analysed scene. `lib/solar/panelLayout.ts`: face outline in the shading grid's u/v plane, `rectFits`/`panelAt`/`fillRegion` (setback, gap, L-shapes), `panelShape`/`panelPose` (Euler XYZ ↔ basis, matches `shapeObjectMatrix`). `lib/solar/panelYield.ts`: `arrayYield` = `pvYield` per panel orientation × per-month shaded/unshaded ratio of the face cells under the panel; `optimalOrientation`; `arrayYieldCsv`. Place mode: viewport `solarPlace` capture-phase pointer hook → `components/solar/panelPlacer.ts` (click add, drag fill, click remove; preview drawn straight into the scene). Mock data deleted. Not yet: tilt frames on flat roofs, panel-on-panel shading, saving the analysis/climate in the project (closing solar mode drops the analysis). |
 | 9 | Site presets | "Do phase 5, tree/fence/chimney presets (+ house helper)" | – | |
+| 9b | Save solar work | "Do phase 5, save the analysis, climate and face choices in the project" | 6, 8 | Added 2026-12-11. Faces can now be renamed (`renameSurface`, `customName` in `lib/solar/surfaces.ts`, commit `a5010b1`), but names, `enabled` ticks, the analysis and the climate all live in `SolarMode` state and are lost on reload. Placed panels already persist (they're shapes). Independent of 9. |
 
 Tips for keeping token use low:
 - **One session per row.** Start each with `/clear` or a new session, never by continuing a long one.
 - Paste the short prompt only. The session finds everything else through `CLAUDE.md` and the plan.
-- Sessions 1, 2a, 2b, 2c and 9 are independent. If you run them in parallel, give each its own git worktree.
+- Sessions 1, 2a, 2b, 2c and 9 are independent (and 9b is independent of 9). If you run them in parallel, give each its own git worktree.
 - Treat session 2c as the base for everything else. It's pure maths, so it's cheap and well tested.
 - Use a cheaper model for the mechanical ones (2a, 2b, 9). Keep the stronger model for 1, 6 and 8.
 - Ask for a review in its own short session (`/code-review`) after a group lands, not inside the build session.

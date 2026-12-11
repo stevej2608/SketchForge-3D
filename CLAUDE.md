@@ -19,6 +19,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 7. Phase 5: panel type library (clone / rename / edit)
 - [x] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
 - [ ] 9. Phase 5: site presets (tree, fence, chimney, optional house helper)
+- [ ] 9b. Phase 5: save the analysis, climate and face choices (names, enabled) in the project + `.skf`
 - [ ] 10. Phase 6 (later): MCP solar tools, inverter/strings, seasonal trees
 
 ## Rules
