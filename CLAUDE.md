@@ -11,7 +11,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [ ] 1. Phase M: clickable solar GUI mock-up (fake data)
 - [ ] 2a. Phase 0: move geometry builders to `lib/shapeGeometry.ts`
 - [ ] 2b. Phase 0: "1:100 (architectural, m)" scale option
-- [ ] 2c. Phase 1: solar engine in `lib/solar/` (sun position, irradiance, climate, yield) + tests
+- [x] 2c. Phase 1: solar engine in `lib/solar/` (sun position, irradiance, climate, yield) + tests
 - [ ] 3. Phase 2: site settings (lat/long, timezone, north) in project + `.skf`
 - [ ] 4. Phase 3: real sun view, with the mock time bar and sun path wired to the engine
 - [ ] 5. Phase 4: `planarFaces.ts` (group mesh into roof faces) + tests

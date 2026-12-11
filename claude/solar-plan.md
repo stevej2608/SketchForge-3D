@@ -176,7 +176,7 @@ Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loade
 | 1 | GUI mock-up | "Do phase M of claude/solar-plan.md" | – | |
 | 2a | Geometry split | "Do phase 0, geometry split only" | – | |
 | 2b | 1:100 scale | "Do phase 0, 1:100 scale option only" | – | |
-| 2c | Solar engine | "Do phase 1 (lib/solar engine + tests)" | – | |
+| 2c | Solar engine | "Do phase 1 (lib/solar engine + tests)" | – | Done. Import from `@/lib/solar`. Flow: `fetchNasaPowerClimate` (cache the plain-JSON `MonthlyClimate` in the project; `climateMatchesSite`) or `clearSkyClimate` → `yearSkySamples` → `pvYield(samples, {tiltDeg, azimuthDeg}, {kWp}, {beamVisible, skyViewFactor})` for shading; `planeIrradiationByMonth` for the heat map. Azimuth is clockwise from true north; `sunDirectionENU` gives x=E,y=N,z=up. Isotropic sky is default (Hay-Davies optional, overshoots UK winter). Vs PVGIS: H(i)_y within 3 %, E_y 1–5 % high. |
 | 3 | Site settings | "Do phase 2" | 1 | |
 | 4 | Real sun view | "Do phase 3: replace the mock sun/time bar with the engine" | 1, 2c, 3 | |
 | 5 | Planar faces | "Do phase 4, planarFaces.ts + tests only" | 2a | |
