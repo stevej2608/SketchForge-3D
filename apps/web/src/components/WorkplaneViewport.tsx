@@ -68,6 +68,7 @@ import type { CadModifierEdge } from "@/lib/cadModifierTypes";
 import type { SolarSunLight } from "@/components/solar/SolarMode";
 import { applySolarShadowToNewShape, applySolarSun, applySolarToWorkplane } from "@/components/solar/solarLighting";
 import { applySolarHeatMap, type SolarHeatMap } from "@/components/solar/solarHeatMap";
+import { applySolarCompass, type SolarCompass } from "@/components/solar/solarCompass";
 import { applySolarPanelPreview } from "@/components/solar/solarPanelPreview";
 import type { SolarPlaceController, SolarPointerEvent } from "@/components/solar/panelPlacer";
 
@@ -204,6 +205,7 @@ type WorkplaneViewportProps = {
   onThemePreferenceChange?: (preference: AppThemePreference) => void;
   solarSun?: SolarSunLight | null; // SOLAR:
   solarHeatMap?: SolarHeatMap | null; // SOLAR:
+  solarCompass?: SolarCompass | null; // SOLAR: compass rose on the grid
   solarPlace?: SolarPlaceController | null; // SOLAR: Place Panels mode
 };
 
@@ -2378,6 +2380,7 @@ export function WorkplaneViewport({
   onThemePreferenceChange,
   solarSun = null, // SOLAR:
   solarHeatMap = null, // SOLAR:
+  solarCompass = null, // SOLAR:
   solarPlace = null, // SOLAR:
 }: WorkplaneViewportProps) {
   const [snapOpen, setSnapOpen] = useState(false);
@@ -5047,6 +5050,14 @@ export function WorkplaneViewport({
     applySolarHeatMap(state.scene, solarHeatMap);
     state.needsRender = true;
   }, [solarHeatMap]);
+
+  // SOLAR: compass rose on the grid, turned to the site's north angle
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state) return;
+    applySolarCompass(state.scene, solarCompass);
+    state.needsRender = true;
+  }, [solarCompass]);
 
   // SOLAR: Place Panels mode. Pointer rays go to the placer first (capture phase); when it
   // uses an event, selection and orbiting don't see it. Its preview is drawn straight in.

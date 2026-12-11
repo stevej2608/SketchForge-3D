@@ -12,3 +12,4 @@ export * from "./surfaces";
 export * from "./panelTypes";
 export * from "./panelLayout";
 export * from "./panelYield";
+export * from "./compass";

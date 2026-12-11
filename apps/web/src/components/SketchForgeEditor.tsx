@@ -4,6 +4,7 @@ import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, He
 // SOLAR: solar planner UI (phase M mock-up)
 import { SolarMode, type SolarSunLight } from "@/components/solar/SolarMode";
 import type { SolarHeatMap } from "@/components/solar/solarHeatMap";
+import type { SolarCompass } from "@/components/solar/solarCompass";
 import type { SolarPlaceController } from "@/components/solar/panelPlacer";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
@@ -5532,6 +5533,7 @@ export function SketchForgeEditor({
   const [solarMode, setSolarMode] = useState(false);
   const [solarSun, setSolarSun] = useState<SolarSunLight | null>(null);
   const [solarHeatMap, setSolarHeatMap] = useState<SolarHeatMap | null>(null);
+  const [solarCompass, setSolarCompass] = useState<SolarCompass | null>(null); // SOLAR: compass rose on the grid
   const [solarPlacer, setSolarPlacer] = useState<SolarPlaceController | null>(null);
   const [sketchActive, setSketchActive] = useState(false);
   const [activeSketchWorkplane, setActiveSketchWorkplane] = useState<PlacementWorkplane>(
@@ -9283,6 +9285,7 @@ export function SketchForgeEditor({
           onThemePreferenceChange={onThemePreferenceChange}
           solarSun={solarMode ? solarSun : null} // SOLAR:
           solarHeatMap={solarMode ? solarHeatMap : null} // SOLAR:
+          solarCompass={solarMode ? solarCompass : null} // SOLAR:
           solarPlace={solarMode ? solarPlacer : null} // SOLAR: Place Panels pointer hook
           />
         )}
@@ -9293,6 +9296,7 @@ export function SketchForgeEditor({
           workspace={workspaceSettings}
           shapes={shapes}
           onHeatMapChange={setSolarHeatMap}
+          onCompassChange={setSolarCompass}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
           onPanelTypesChange={(panelTypes) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, panelTypes }, snap: snapGridRef.current })}
           onShapesEdit={(edit, message) => commitShapes(edit(shapesRef.current), selectedIdsRef.current, message)}

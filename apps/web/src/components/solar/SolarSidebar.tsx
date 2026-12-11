@@ -90,6 +90,9 @@ type SolarSidebarProps = {
   month: number;
   onMonthChange: (month: number) => void;
   onSiteChange: (patch: Partial<SolarSite>) => void;
+  /** Compass rose on the workplane grid, turned to the north angle. */
+  showCompass: boolean;
+  onShowCompassChange: (show: boolean) => void;
   onPanelTypesChange: (types: PanelType[]) => void;
   /** How many types are saved as "my defaults" for new projects. */
   savedDefaultsCount: number;
@@ -131,7 +134,7 @@ export function SolarSidebar(props: SolarSidebarProps) {
       </header>
       <div className="solar-sidebar-scroll">
         <Section id="site" title="Site" open={open.site} onToggle={toggle}>
-          <SiteSection site={site} scaleLabel={props.scaleLabel} unitsLabel={props.unitsLabel} onSiteChange={props.onSiteChange} />
+          <SiteSection site={site} scaleLabel={props.scaleLabel} unitsLabel={props.unitsLabel} onSiteChange={props.onSiteChange} showCompass={props.showCompass} onShowCompassChange={props.onShowCompassChange} />
         </Section>
         <Section id="library" title="Panel library" open={open.library} onToggle={toggle} badge={String(panelTypes.length)}>
           <PanelLibrary
@@ -164,7 +167,16 @@ export function SolarSidebar(props: SolarSidebarProps) {
   );
 }
 
-function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: SolarSite; scaleLabel: string; unitsLabel: string; onSiteChange: (patch: Partial<SolarSite>) => void }) {
+type SiteSectionProps = {
+  site: SolarSite;
+  scaleLabel: string;
+  unitsLabel: string;
+  onSiteChange: (patch: Partial<SolarSite>) => void;
+  showCompass: boolean;
+  onShowCompassChange: (show: boolean) => void;
+};
+
+function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange, showCompass, onShowCompassChange }: SiteSectionProps) {
   const number = (value: string, fallback: number) => (Number.isFinite(Number(value)) && value.trim() !== "" ? Number(value) : fallback);
   const zones = useMemo(() => {
     const options = timeZoneOptions();
@@ -202,6 +214,10 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Sol
         </span>
       </label>
       <p className="solar-hint">Clockwise from the model's back (−Z) to true north.</p>
+      <label className="solar-check">
+        <input type="checkbox" checked={showCompass} onChange={(event) => onShowCompassChange(event.target.checked)} />
+        Show compass on grid
+      </label>
       <label>
         <span>Scale</span>
         <input type="text" value={`${scaleLabel} · ${unitsLabel}`} readOnly title="Set in Workspace settings" />

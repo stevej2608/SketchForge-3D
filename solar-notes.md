@@ -60,7 +60,11 @@ To get the front bearing, open the site on a map, find the wall that is the mode
 ### Setting it
 
 1. In the **Site** section, drag the **North angle** slider (or set it in Workspace settings → Site). The little arrow next to it turns to show north.
-2. The N/E/S/W compass on the sun-path chart (top corner of the view) turns with it.
+2. A **compass rose** is drawn flat on the grid under the model and turns as you drag. Its red needle and **N** point to true north on the model. Switch to **top view** (click TOP on the view cube) and turn the slider until the rose matches the north arrow on your site plan or map. The rose's N–S and E–W lines help you line it up with a wall.
+3. For fine adjustment, click the slider and use the arrow keys (1° per press).
+4. Untick **Show compass on grid** (under the slider) to hide the rose. It's only shown in solar mode.
+
+The sun-path chart in the corner of the view always has true north at the top of the screen, so it doesn't show how the model is turned. Use the rose on the grid for that.
 
 ### Checking it
 

@@ -15,6 +15,8 @@ import { sunAtClock, sunDirectionScene, sunPathForMonth, sunriseSunset } from "@
 import { buildShapeWorldGeometry } from "@/lib/shapeGeometry";
 import type { WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import type { SolarHeatMap } from "./solarHeatMap";
+import type { SolarCompass } from "./solarCompass";
+import { compassRadius } from "@/lib/solar/compass";
 import { createPanelPlacer, type PlacerContext, type SolarPlaceController } from "./panelPlacer";
 import { SolarSidebar, type SolarAnalysisView, type SolarPlacementView, type SolarYieldView } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
@@ -44,6 +46,8 @@ type SolarModeProps = {
   onShapesEdit: SolarShapesEdit;
   onSunChange: (sun: SolarSunLight) => void;
   onHeatMapChange: (heatMap: SolarHeatMap | null) => void;
+  /** Compass rose on the workplane grid (null hides it). */
+  onCompassChange: (compass: SolarCompass | null) => void;
   /** Hands the viewport the Place Panels pointer handler while that mode is on. */
   onPlaceControllerChange: (controller: SolarPlaceController | null) => void;
   onClose: () => void;
@@ -135,7 +139,7 @@ function downloadCsv(text: string, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
-export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onShapesEdit, onSunChange, onHeatMapChange, onPlaceControllerChange, onClose }: SolarModeProps) {
+export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onShapesEdit, onSunChange, onHeatMapChange, onCompassChange, onPlaceControllerChange, onClose }: SolarModeProps) {
   // The site lives in the workspace settings (saved with the project and in .skf).
   const site = workspace.site ?? DEFAULT_SOLAR_SITE;
   // Panel library: built-ins + the project's own types (workspace.panelTypes). A project
@@ -280,6 +284,14 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
     onHeatMapChange(heatMap);
   }, [heatMap, onHeatMapChange]);
   useEffect(() => () => onHeatMapChange(null), [onHeatMapChange]);
+
+  // Compass rose on the grid, so the north angle can be lined up with the model by eye.
+  const [showCompass, setShowCompass] = useState(true);
+  const roseRadius = compassRadius(workspace.width, workspace.depth);
+  useEffect(() => {
+    onCompassChange(showCompass ? { northAngleDeg: site.northAngleDeg, radius: roseRadius } : null);
+  }, [showCompass, site.northAngleDeg, roseRadius, onCompassChange]);
+  useEffect(() => () => onCompassChange(null), [onCompassChange]);
 
   // ---------------------------------------------------------------- placed panels
   const panelShapes = useMemo(() => shapes.filter((shape) => shape.solarPanel), [shapes]);
@@ -486,6 +498,8 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
         month={month}
         onMonthChange={setMonth}
         onSiteChange={(patch) => onSiteChange(patchSolarSite(site, patch))}
+        showCompass={showCompass}
+        onShowCompassChange={setShowCompass}
         onPanelTypesChange={setPanelTypes}
         savedDefaultsCount={savedDefaults.length}
         onSaveDefaults={() => setSavedDefaults(writePanelTypeDefaults(panelTypes))}
