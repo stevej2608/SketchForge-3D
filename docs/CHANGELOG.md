@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.9+solar.1 (solar fork)
+
+Solar fork release, built on upstream 1.0.9 plus the upstream changes under Unreleased below. The `+solar.N` suffix is ignored by the update checker, so upstream releases still show as updates.
+
+- Added a solar planner: site location, timezone and north alignment saved in the project and `.skf`, with a compass rose on the grid.
+- Added a sun view with a time bar and sun path driven by a real sun-position, irradiance and climate engine.
+- Roof faces are found automatically from the model, can be renamed or turned off, and get a shading heat map and monthly kWh/m².
+- Added a panel type library (clone, rename, edit, delete) and a Place Panels mode with a yield sidebar and CSV export.
+- Panels can be inclined on a tilt frame with row spacing, and remember their placement settings.
+- Added a best-angle search that includes shading, for a season or chosen months, with a morning/afternoon split.
+- Panel yield traces shading from each panel's own surface and plane.
+- Solar analysis, climate and face choices are saved in the project and `.skf`.
+- Added a "1:100 (architectural, m)" scale option.
+- Reopening a shared project reuses its existing local copy instead of adding a new copy to Home each time.
+- Fixed workspace settings dropping every other edit.
+
 ## Unreleased
 
 - Arrow-key holds (including Ctrl/Cmd+arrow elevation changes) now finish as one undo step and one save on release. Separate taps remain separate undo steps.

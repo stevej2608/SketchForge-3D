@@ -1,6 +1,6 @@
 # SketchForge 3D — Code Layout
 
-SketchForge (v1.0.9, AGPL-3.0) is a local-first, browser-based 3D CAD-style editor. It is a single
+SketchForge (v1.0.9+solar.1, AGPL-3.0) is a local-first, browser-based 3D CAD-style editor. It is a single
 npm package (no workspaces) holding a **Next.js 15 / React 19 / TypeScript** web app, a thin
 **Electron** desktop shell, a **Docker** deployment, and an **MCP server** that lets AI agents drive an
 open editor tab.

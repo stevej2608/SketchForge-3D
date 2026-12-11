@@ -968,13 +968,16 @@ export default function Home() {
     openEditor(project.id, { allowMissingFromStorage: true, challengeTutorial });
   };
 
-  const openSkfProjectFromFile = useCallback(async (file: File, sharedProject?: SharedProject) => {
+  const openSkfProjectFromFile = useCallback(async (file: File, sharedProject?: SharedProject, replaceProject?: DashboardProject) => {
     setDashboardNotice(`Validating ${file.name} before opening it as a new project`);
     try {
       const restored = await importSkfProject(await file.arrayBuffer());
       const now = Date.now();
+      const created = newProject(restored.projectName, projects.length, restored.shapes.length);
       const project: DashboardProject = {
-        ...newProject(restored.projectName, projects.length, restored.shapes.length),
+        ...created,
+        // Reopening a shared project refreshes its existing local copy instead of adding another one.
+        ...(replaceProject ? { id: replaceProject.id, accent: replaceProject.accent } : {}),
         createdAt: restored.createdAt,
         updatedAt: now,
         revision: now,
@@ -988,7 +991,7 @@ export default function Home() {
       const entry = projectShapeCacheEntry(now, restored.shapes, restored.history, restored.historyIndex, restored.assets);
       await saveProjectShapes(project.id, entry, projectShapeSaveContext(project));
       setProjectShapesById((current) => ({ ...current, [project.id]: entry }));
-      setProjects((current) => [project, ...current]);
+      setProjects((current) => [project, ...current.filter((existing) => existing.id !== project.id)]);
       setDashboardNotice(sharedProject ? `Opened shared project ${sharedProject.name}; edits autosave locally until you save back to shared` : `Opened ${file.name} as a new editable local project`);
       openEditor(project.id, { allowMissingFromStorage: true });
       return { ok: true, message: sharedProject ? `Opened shared project ${sharedProject.name}` : `Opened ${file.name} as a new editable local project` };
@@ -1008,12 +1011,28 @@ export default function Home() {
         throw new Error(payload.error ?? "Could not download shared project");
       }
       const revision = response.headers.get("etag")?.replace(/^W\//, "").replace(/^"|"$/g, "") || sharedProject.revision;
+      const localCopy = projects
+        .filter((project) => project.sharedProject?.fileName === sharedProject.fileName)
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (localCopy) {
+        const sharedUnchanged = localCopy.sharedProject?.revision === revision;
+        const loadShared = !sharedUnchanged && window.confirm(
+          `${sharedProject.name} has changed in shared storage since you opened it.\n\n`
+          + "OK: load the shared version over your local copy (local edits not saved to shared are lost).\n"
+          + "Cancel: keep working on your local copy.",
+        );
+        if (!loadShared) {
+          setDashboardNotice(`Opened your local copy of shared project ${sharedProject.name}`);
+          openEditor(localCopy.id);
+          return;
+        }
+      }
       const file = new File([await response.blob()], sharedProject.fileName, { type: "application/vnd.sketchforge.project+zip" });
-      await openSkfProjectFromFile(file, { ...sharedProject, revision });
+      await openSkfProjectFromFile(file, { ...sharedProject, revision }, localCopy);
     } catch (error) {
       setDashboardNotice(error instanceof Error ? error.message : "Could not open shared project");
     }
-  }, [openSkfProjectFromFile]);
+  }, [openSkfProjectFromFile, projects]);
 
   const deleteSharedProject = useCallback(async (sharedProject: SharedProject) => {
     setDashboardNotice(`Deleting shared project ${sharedProject.name}`);
