@@ -28,4 +28,4 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - Pure logic goes in `lib/` with a matching `tests/unit/<name>.test.ts`.
 - Before finishing: `npm run typecheck && npm test`.
 - When a session is done, tick its box under Progress above, and add one line of notes for the next session in the plan's "Sessions" table.
-- Reference model: the "Simple Solar" project in the shared projects on the debian-server (`http://192.168.2.196:3100`, `/api/shared-projects`). It is drawn at 1:100.
+- Test models and reference data: `tests/fixtures/solar/`. Read its README; models are listed in `models/models.json`. Use these, not the debian-server.

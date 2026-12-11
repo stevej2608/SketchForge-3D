@@ -151,6 +151,22 @@ This is the first visible milestone and matches the SunTrace viewer.
 - Inverter and string modelling
 - Seasonal trees: deciduous canopies that cast lighter shadows in winter
 
+## Pre-checks (done 2026-12-11)
+- **Baseline:** `npm run typecheck` is clean and `npm test` passes (47 files, 282 tests, ~1.5 s). Any failure after that is new.
+- **Shadows already exist** in `WorkplaneViewport.tsx` (~line 5250–5300):
+  - **The light:** a `key` `DirectionalLight` with `castShadow`. It has a fixed position `(70,130,75)`, a shadow camera of ±130 and a 2048² map. Shadows are switched on by `workspace.showShadows`. **The sun = moving this light.** There's no need for a new light.
+  - **Shadow camera too small:** ±130 is smaller than Simple Solar (335 deep), and low winter sun casts long shadows. The shadow camera must be fitted to the scene bounds plus the shadow length, for the current sun angle.
+  - **Shapes don't receive shadows:** they're `castShadow = true`, `receiveShadow = false` (~line 7642). Only the workplane base receives shadows. A roof must show a tree's shadow, so in solar mode set `receiveShadow = true`.
+- **Climate data access:**
+  - **NASA POWER:** sends `Access-Control-Allow-Origin: *`, so it can be fetched straight from the browser and from the static desktop build. Use it for `climate.ts`, e.g. the `temporal/climatology/point` endpoint, `community=RE`, with `ALLSKY_SFC_SW_DWN`, `CLRSKY_SFC_SW_DWN` and `T2M`.
+  - **PVGIS:** has **no CORS header**, so it can't be called from the browser. Use it only offline, to record reference test fixtures.
+
+- **Upstream:** the `upstream` remote (Formsmith746) has been added. stj-dev already contains everything upstream has, so nothing needed merging. Before each phase, run `git fetch upstream && git log stj-dev..upstream/main`.
+- **Test fixtures:** in `tests/fixtures/solar/`, described in its README. The sanity test is `tests/unit/solarFixtures.test.ts`.
+  - `models/`: `.skf` models plus a `models.json` manifest that gives each model's scale, north angle and expected facts. Add more models here; the test picks them up automatically.
+  - `reference/`: PVGIS monthly yield for London (south, east, west and flat, all at 35° except flat) and Edinburgh south 35°, plus NASA POWER monthly climatology for both cities. **Phase 1 tests should match these within a few %.**
+  - Still to do (you): confirm the Simple Solar scale and north angle, and add more models.
+
 ## Sessions
 
 Run each row as a **fresh session**. Each one starts with only `CLAUDE.md` loaded, reads just its own phase above, and ends with one commit. Sessions on the same row group can run in parallel, because they touch different files.
