@@ -1,7 +1,10 @@
 "use client";
 
 import "./solar.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearSkyClimate, climateMatchesSite, fetchNasaPowerClimate, type MonthlyClimate } from "@/lib/solar/climate";
+import { heatMapPixels } from "@/lib/solar/heatMap";
+import { lengthDisplayUnit } from "@/lib/measurementUnits";
 import {
   MOCK_MONTHLY_KWH,
   MOCK_PANEL_TYPES,
@@ -9,14 +12,18 @@ import {
   mockSystemKwp,
   mockYieldSummary,
   type MockPanelType,
-  type MockSurface,
 } from "@/lib/solar/mockData";
-import { DEFAULT_SOLAR_SITE, patchSolarSite, type SolarSite } from "@/lib/solar/site";
+import { cellValues, valueRange } from "@/lib/solar/shading";
+import { DEFAULT_SOLAR_SITE, metresPerModelUnit, patchSolarSite, type SolarSite } from "@/lib/solar/site";
+import { surfacesFromShading, type SolarSurface } from "@/lib/solar/surfaces";
 import { sunAtClock, sunDirectionScene, sunPathForMonth, sunriseSunset } from "@/lib/solar/sunView";
-import type { WorkplaneWorkspaceSettings } from "@/types/sketchforge";
-import { SolarSidebar } from "./SolarSidebar";
+import { buildShapeWorldGeometry } from "@/lib/shapeGeometry";
+import type { WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
+import type { SolarHeatMap } from "./solarHeatMap";
+import { SolarSidebar, type SolarAnalysisView } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
 import { SunOverlay } from "./SunOverlay";
+import { useSolarShading } from "./useSolarShading";
 
 /** What the viewport needs to place its key light as the sun. */
 export type SolarSunLight = {
@@ -27,19 +34,71 @@ export type SolarSunLight = {
 
 type SolarModeProps = {
   workspace: WorkplaneWorkspaceSettings;
+  /** Every shape in the project; visible, solid ones are the scene the analysis raycasts. */
+  shapes: WorkplaneShape[];
   /** Persists a new site into the project's workspace settings. */
   onSiteChange: (site: SolarSite) => void;
   onSunChange: (sun: SolarSunLight) => void;
+  onHeatMapChange: (heatMap: SolarHeatMap | null) => void;
   onClose: () => void;
 };
 
-const BASE_KWP = mockSystemKwp(MOCK_SURFACES, MOCK_PANEL_TYPES);
+export type HeatMapPeriod = "year" | "month";
 
-export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: SolarModeProps) {
+const BASE_KWP = mockSystemKwp(MOCK_SURFACES, MOCK_PANEL_TYPES);
+/** Sample spacing and sun step for the in-app analysis. */
+const CELL_SIZE_M = 0.25;
+const SUN_STEP_MINUTES = 15;
+const HEAT_MAP_LIFT_M = 0.03;
+
+// NASA POWER climate per site, for this browser session (it never changes for a site).
+const climateCache = new Map<string, MonthlyClimate>();
+
+async function siteClimate(latitude: number, longitude: number): Promise<{ climate: MonthlyClimate; note?: string }> {
+  const key = `${latitude.toFixed(4)},${longitude.toFixed(4)}`;
+  const cached = climateCache.get(key);
+  if (cached && climateMatchesSite(cached, latitude, longitude)) return { climate: cached };
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 12000);
+  try {
+    const climate = await fetchNasaPowerClimate(latitude, longitude, (input, init) => fetch(input, { ...init, signal: controller.signal }));
+    climateCache.set(key, climate);
+    return { climate };
+  } catch {
+    return { climate: clearSkyClimate(latitude, longitude), note: "NASA POWER unreachable: using clear skies, so figures read high" };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/** One triangle soup of every visible, solid shape (holes and hidden shapes left out). */
+function scenePositions(shapes: WorkplaneShape[]): Float32Array {
+  const parts: ArrayLike<number>[] = [];
+  let length = 0;
+  for (const shape of shapes) {
+    if (shape.hidden || shape.hole) continue;
+    const geometry = buildShapeWorldGeometry(shape);
+    const array = geometry.getAttribute("position")?.array;
+    if (array && array.length) {
+      parts.push(array);
+      length += array.length;
+    }
+    geometry.dispose();
+  }
+  const out = new Float32Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+export function SolarMode({ workspace, shapes, onSiteChange, onSunChange, onHeatMapChange, onClose }: SolarModeProps) {
   // The site lives in the workspace settings (saved with the project and in .skf).
   const site = workspace.site ?? DEFAULT_SOLAR_SITE;
   const [panelTypes, setPanelTypes] = useState<MockPanelType[]>(MOCK_PANEL_TYPES);
-  const [surfaces, setSurfaces] = useState<MockSurface[]>(MOCK_SURFACES);
+  const [surfaces, setSurfaces] = useState<SolarSurface[]>([]);
   const [month, setMonth] = useState(5);
   const [hour, setHour] = useState(14);
   const [playing, setPlaying] = useState(false);
@@ -82,7 +141,95 @@ export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: Sol
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
-  const kWp = mockSystemKwp(surfaces, panelTypes);
+  // ---------------------------------------------------------------- shading analysis
+  const metresPerUnit = metresPerModelUnit(lengthDisplayUnit(workspace));
+  const shading = useSolarShading();
+  const [analysisInputs, setAnalysisInputs] = useState<{ shapes: WorkplaneShape[]; latitude: number; longitude: number; northAngleDeg: number; metresPerUnit: number } | null>(null);
+  const [climateNote, setClimateNote] = useState<string | null>(null);
+  const [climateSource, setClimateSource] = useState<MonthlyClimate["source"] | null>(null);
+  const [selectedSurfaceId, setSelectedSurfaceId] = useState<string | null>(null);
+  const [showHeatMap, setShowHeatMap] = useState(true);
+  const [heatMapPeriod, setHeatMapPeriod] = useState<HeatMapPeriod>("year");
+  const surfacesRef = useRef(surfaces);
+  surfacesRef.current = surfaces;
+
+  const analyse = useCallback(async () => {
+    const inputs = { shapes, latitude, longitude, northAngleDeg: site.northAngleDeg, metresPerUnit };
+    shading.setLabel("Getting climate data…");
+    const { climate, note } = await siteClimate(latitude, longitude);
+    const positions = scenePositions(shapes);
+    if (positions.length === 0) {
+      shading.fail("Nothing to analyse: add or show a model first.");
+      return;
+    }
+    setAnalysisInputs(inputs);
+    setClimateNote(note ?? null);
+    setClimateSource(climate.source);
+    shading.run(positions, climate, { metresPerUnit, northAngleDeg: site.northAngleDeg, cellSizeM: CELL_SIZE_M, maxCellsPerFace: 4000 }, SUN_STEP_MINUTES);
+  }, [shapes, latitude, longitude, site.northAngleDeg, metresPerUnit, shading]);
+
+  const result = shading.state.status === "done" ? shading.state.result : null;
+  useEffect(() => {
+    if (!result) return;
+    const next = surfacesFromShading(result, surfacesRef.current, panelTypes.find((type) => !type.builtIn)?.id ?? panelTypes[0]?.id ?? "");
+    setSurfaces(next);
+    setSelectedSurfaceId((current) => (next.some((s) => s.id === current) ? current : next[0]?.id ?? null));
+    // panelTypes only picks a default type for new faces; don't redo the surfaces when it changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result]);
+
+  const stale = Boolean(
+    analysisInputs &&
+      (analysisInputs.shapes !== shapes ||
+        analysisInputs.latitude !== latitude ||
+        analysisInputs.longitude !== longitude ||
+        analysisInputs.northAngleDeg !== site.northAngleDeg ||
+        analysisInputs.metresPerUnit !== metresPerUnit),
+  );
+
+  // Heat map: per-cell values on one colour scale shared by all faces.
+  const heatValues = useMemo(() => {
+    if (!result) return null;
+    const period = heatMapPeriod === "month" ? month : null;
+    const values = result.faces.map((face) => ({ grid: face.grid, values: cellValues(face, period) }));
+    return { values, range: valueRange(values) };
+  }, [result, heatMapPeriod, month]);
+
+  const selectedFaceId = surfaces.find((s) => s.id === selectedSurfaceId)?.faceId ?? null;
+  const heatMap = useMemo<SolarHeatMap | null>(() => {
+    if (!result || !heatValues || !showHeatMap) return null;
+    const { min, max } = heatValues.range;
+    return {
+      lift: HEAT_MAP_LIFT_M / metresPerUnit,
+      faces: result.faces.map((face, index) => ({
+        id: face.face.id,
+        positions: face.positions,
+        grid: face.grid,
+        pixels: heatMapPixels(face.grid, heatValues.values[index].values, min, max),
+        selected: face.face.id === selectedFaceId,
+      })),
+    };
+  }, [result, heatValues, showHeatMap, selectedFaceId, metresPerUnit]);
+
+  useEffect(() => {
+    onHeatMapChange(heatMap);
+  }, [heatMap, onHeatMapChange]);
+  useEffect(() => () => onHeatMapChange(null), [onHeatMapChange]);
+
+  const analysis: SolarAnalysisView = {
+    state: shading.state,
+    stale,
+    climateSource,
+    climateNote,
+    showHeatMap,
+    heatMapPeriod,
+    range: heatValues?.range ?? null,
+    onAnalyse: analyse,
+    onShowHeatMapChange: setShowHeatMap,
+    onHeatMapPeriodChange: setHeatMapPeriod,
+  };
+
+  const kWp = mockSystemKwp(surfaces.filter((s) => s.enabled), panelTypes);
   const monthlyKwh = useMemo(() => MOCK_MONTHLY_KWH.map((kwh) => (BASE_KWP > 0 ? (kwh * kWp) / BASE_KWP : 0)), [kWp]);
   const summary = mockYieldSummary(monthlyKwh, kWp);
 
@@ -107,6 +254,9 @@ export function SolarMode({ workspace, onSiteChange, onSunChange, onClose }: Sol
         unitsLabel={workspace.units}
         panelTypes={panelTypes}
         surfaces={surfaces}
+        selectedSurfaceId={selectedSurfaceId}
+        onSelectSurface={setSelectedSurfaceId}
+        analysis={analysis}
         monthlyKwh={monthlyKwh}
         kWp={kWp}
         annualKwh={summary.annualKwh}

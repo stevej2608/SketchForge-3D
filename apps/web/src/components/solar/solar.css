@@ -336,13 +336,193 @@
 }
 
 .solar-surface-edit {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  gap: 8px;
   margin-top: 7px;
 }
 
-.solar-surface-edit select {
+.solar-surface-panels {
+  display: flex;
+  gap: 6px;
+}
+
+.solar-surface-panels select {
   flex: 1;
+  min-width: 0;
+}
+
+.solar-surface-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.solar-surface-head input[type="checkbox"] {
+  margin: 3px 0 0;
+}
+
+.solar-surfaces > li.disabled .solar-surface-main {
+  opacity: 0.55;
+}
+
+/* Roof analysis */
+.solar-surfaces-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.solar-analysis {
+  display: grid;
+  gap: 6px;
+}
+
+.solar-analysis .solar-wide-button {
+  margin-top: 0;
+}
+
+.solar-wide-button.primary {
+  border-color: var(--solar-accent);
+  background: color-mix(in srgb, var(--solar-accent) 22%, var(--tile));
+  font-weight: 600;
+}
+
+.solar-wide-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.solar-progress {
+  position: relative;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--tile);
+  overflow: hidden;
+}
+
+.solar-progress div {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--solar-accent) 45%, transparent);
+  transition: width 0.15s linear;
+}
+
+.solar-progress span {
+  position: relative;
+  display: block;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.solar-hint.solar-warning {
+  color: #b7791f;
+}
+
+.solar-hint.solar-error {
+  color: #d9473b;
+}
+
+.solar-heat-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.solar-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.solar-segmented {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.solar-segmented button {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--tile);
+  cursor: pointer;
+}
+
+.solar-segmented button + button {
+  border-left: 1px solid var(--border-strong);
+}
+
+.solar-segmented button.active {
+  background: var(--solar-accent);
+  color: #1b1b1b;
+  font-weight: 600;
+}
+
+.solar-legend-bar {
+  height: 8px;
+  border-radius: 4px;
+}
+
+.solar-legend-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--muted-strong);
+  font-size: 10px;
+}
+
+/* Monthly irradiation per face */
+.solar-irradiation {
+  display: grid;
+  gap: 6px;
+}
+
+.solar-bar rect.solar-bar-ghost,
+.solar-bar:hover rect.solar-bar-ghost,
+.solar-bar.active rect.solar-bar-ghost {
+  fill: color-mix(in srgb, var(--solar-accent) 18%, var(--panel));
+}
+
+.solar-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.solar-table th,
+.solar-table td {
+  padding: 2px 4px;
+  text-align: right;
+}
+
+.solar-table th:first-child,
+.solar-table td:first-child {
+  text-align: left;
+}
+
+.solar-table th {
+  color: var(--muted-strong);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+}
+
+.solar-table tbody tr {
+  cursor: pointer;
+}
+
+.solar-table tbody tr:hover,
+.solar-table tbody tr.active {
+  background: color-mix(in srgb, var(--solar-accent) 16%, transparent);
+}
+
+.solar-table tfoot td {
+  border-top: 1px solid var(--border);
+  font-weight: 600;
 }
 
 .solar-stepper {

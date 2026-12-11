@@ -3,6 +3,7 @@
 import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, Hexagon as HexagonIcon, Square as SquareIcon, Sun, Triangle as TriangleIcon, X } from "lucide-react";
 // SOLAR: solar planner UI (phase M mock-up)
 import { SolarMode, type SolarSunLight } from "@/components/solar/SolarMode";
+import type { SolarHeatMap } from "@/components/solar/solarHeatMap";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -5529,6 +5530,7 @@ export function SketchForgeEditor({
   // SOLAR: solar mode flag and the sun the viewport should light the scene with
   const [solarMode, setSolarMode] = useState(false);
   const [solarSun, setSolarSun] = useState<SolarSunLight | null>(null);
+  const [solarHeatMap, setSolarHeatMap] = useState<SolarHeatMap | null>(null);
   const [sketchActive, setSketchActive] = useState(false);
   const [activeSketchWorkplane, setActiveSketchWorkplane] = useState<PlacementWorkplane>(
     () => normalizePlacementWorkplane(initialPlacementWorkplane, initialPlacementElevation),
@@ -9278,6 +9280,7 @@ export function SketchForgeEditor({
           resolvedTheme={resolvedTheme}
           onThemePreferenceChange={onThemePreferenceChange}
           solarSun={solarMode ? solarSun : null} // SOLAR:
+          solarHeatMap={solarMode ? solarHeatMap : null} // SOLAR:
           />
         )}
       </div>
@@ -9285,6 +9288,8 @@ export function SketchForgeEditor({
       {solarMode && !(toolbarMode === "sketch" && sketchActive) ? (
         <SolarMode
           workspace={workspaceSettings}
+          shapes={shapes}
+          onHeatMapChange={setSolarHeatMap}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
           onSunChange={setSolarSun}
           onClose={() => setSolarMode(false)}

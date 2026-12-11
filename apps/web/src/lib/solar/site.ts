@@ -96,3 +96,15 @@ export function patchSolarSite(site: SolarSite, patch: Partial<SolarSite>): Sola
     longitude: finite(next.longitude) ? Math.max(-180, Math.min(180, next.longitude)) : site.longitude,
   }) ?? site;
 }
+
+const METRES_PER_DISPLAY_LABEL: Record<string, number> = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048, stud: 0.008 };
+
+/**
+ * Real metres per model unit, from the workspace scale's display unit: e.g. 0.1 at
+ * "1:100 (architectural, m)" (10 model units show as 1 m), 0.001 at "1:1 (millimeters)".
+ * Pass `lengthDisplayUnit(workspace)`.
+ */
+export function metresPerModelUnit(display: { label: string; millimetersPerUnit: number }): number {
+  const metres = METRES_PER_DISPLAY_LABEL[display.label] ?? 0.001;
+  return display.millimetersPerUnit > 0 ? metres / display.millimetersPerUnit : 0.001;
+}

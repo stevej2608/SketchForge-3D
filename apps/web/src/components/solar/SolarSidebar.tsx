@@ -1,17 +1,40 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Copy, Lock, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Lock, Pencil, ScanSearch, Trash2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import { mockYieldCsv, type MockPanelType, type MockSurface } from "@/lib/solar/mockData";
+import { heatColourCss, heatGradientCss } from "@/lib/solar/heatMap";
+import { mockYieldCsv, type MockPanelType } from "@/lib/solar/mockData";
+import { compassPoint, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
+import type { MonthlyClimate } from "@/lib/solar/climate";
+import type { HeatMapPeriod } from "./SolarMode";
+import type { SolarShadingState } from "./useSolarShading";
 import { MONTH_NAMES } from "@/lib/solar/sunView";
 import { timeZoneOptions, type SolarSite } from "@/lib/solar/site";
+
+/** Analysis state and controls, owned by SolarMode. */
+export type SolarAnalysisView = {
+  state: SolarShadingState;
+  stale: boolean;
+  climateSource: MonthlyClimate["source"] | null;
+  climateNote: string | null;
+  showHeatMap: boolean;
+  heatMapPeriod: HeatMapPeriod;
+  /** Colour scale of the heat map, kWh/m². */
+  range: { min: number; max: number } | null;
+  onAnalyse: () => void;
+  onShowHeatMapChange: (show: boolean) => void;
+  onHeatMapPeriodChange: (period: HeatMapPeriod) => void;
+};
 
 type SolarSidebarProps = {
   site: SolarSite;
   scaleLabel: string;
   unitsLabel: string;
   panelTypes: MockPanelType[];
-  surfaces: MockSurface[];
+  surfaces: SolarSurface[];
+  selectedSurfaceId: string | null;
+  onSelectSurface: (id: string | null) => void;
+  analysis: SolarAnalysisView;
   monthlyKwh: number[];
   kWp: number;
   annualKwh: number;
@@ -21,7 +44,7 @@ type SolarSidebarProps = {
   onMonthChange: (month: number) => void;
   onSiteChange: (patch: Partial<SolarSite>) => void;
   onPanelTypesChange: (types: MockPanelType[]) => void;
-  onSurfacesChange: (surfaces: MockSurface[]) => void;
+  onSurfacesChange: (surfaces: SolarSurface[]) => void;
   onClose: () => void;
 };
 
@@ -40,8 +63,6 @@ function Section({ id, title, open, onToggle, children, badge }: { id: SectionId
   );
 }
 
-const compass = (azimuth: number) => ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((((azimuth % 360) + 360) % 360) / 45) % 8];
-
 export function SolarSidebar(props: SolarSidebarProps) {
   const { site, panelTypes, surfaces, month } = props;
   const [open, setOpen] = useState<Record<SectionId, boolean>>({ site: true, library: false, surfaces: true, yield: true });
@@ -52,7 +73,7 @@ export function SolarSidebar(props: SolarSidebarProps) {
       <header className="solar-sidebar-header">
         <div>
           <strong>Solar planner</strong>
-          <span>Real sun · panel and yield figures are placeholders</span>
+          <span>Real sun and roof shading · panel yield is a placeholder</span>
         </div>
         <button type="button" aria-label="Close solar mode" title="Close solar mode" onClick={props.onClose}>
           <X size={16} />
@@ -65,8 +86,17 @@ export function SolarSidebar(props: SolarSidebarProps) {
         <Section id="library" title="Panel library" open={open.library} onToggle={toggle} badge={String(panelTypes.length)}>
           <PanelLibrary panelTypes={panelTypes} surfaces={surfaces} onPanelTypesChange={props.onPanelTypesChange} onSurfacesChange={props.onSurfacesChange} />
         </Section>
-        <Section id="surfaces" title="Surfaces & panels" open={open.surfaces} onToggle={toggle} badge={`${surfaces.reduce((sum, s) => sum + s.panelCount, 0)} panels`}>
-          <SurfaceList surfaces={surfaces} panelTypes={panelTypes} onSurfacesChange={props.onSurfacesChange} />
+        <Section id="surfaces" title="Roof & panels" open={open.surfaces} onToggle={toggle} badge={surfaces.length ? `${surfaces.filter((s) => s.enabled).length}/${surfaces.length} faces` : undefined}>
+          <SurfaceList
+            surfaces={surfaces}
+            panelTypes={panelTypes}
+            selectedId={props.selectedSurfaceId}
+            month={month}
+            analysis={props.analysis}
+            onSelect={props.onSelectSurface}
+            onMonthChange={props.onMonthChange}
+            onSurfacesChange={props.onSurfacesChange}
+          />
         </Section>
         <Section id="yield" title="Yield" open={open.yield} onToggle={toggle}>
           <YieldSection {...props} month={month} />
@@ -122,7 +152,7 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Sol
   );
 }
 
-function PanelLibrary({ panelTypes, surfaces, onPanelTypesChange, onSurfacesChange }: { panelTypes: MockPanelType[]; surfaces: MockSurface[]; onPanelTypesChange: (types: MockPanelType[]) => void; onSurfacesChange: (surfaces: MockSurface[]) => void }) {
+function PanelLibrary({ panelTypes, surfaces, onPanelTypesChange, onSurfacesChange }: { panelTypes: MockPanelType[]; surfaces: SolarSurface[]; onPanelTypesChange: (types: MockPanelType[]) => void; onSurfacesChange: (surfaces: SolarSurface[]) => void }) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -261,64 +291,237 @@ function NumberField({ label, value, step, onChange }: { label: string; value: n
   );
 }
 
-function SurfaceList({ surfaces, panelTypes, onSurfacesChange }: { surfaces: MockSurface[]; panelTypes: MockPanelType[]; onSurfacesChange: (surfaces: MockSurface[]) => void }) {
-  const [selectedId, setSelectedId] = useState<string | null>(surfaces[0]?.id ?? null);
-  const update = (id: string, patch: Partial<MockSurface>) => onSurfacesChange(surfaces.map((surface) => (surface.id === id ? { ...surface, ...patch } : surface)));
+function AnalysisPanel({ analysis, month, surfaceCount }: { analysis: SolarAnalysisView; month: number; surfaceCount: number }) {
+  const { state } = analysis;
+  const running = state.status === "running";
+  const result = state.status === "done" ? state.result : null;
+  return (
+    <div className="solar-analysis">
+      <div className="solar-analysis-row">
+        <button type="button" className="solar-wide-button primary" disabled={running} onClick={analysis.onAnalyse}>
+          <ScanSearch size={14} /> {result || surfaceCount ? "Re-analyse roof" : "Analyse roof"}
+        </button>
+      </div>
+      {running ? (
+        <div className="solar-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(state.progress * 100)}>
+          <div style={{ width: `${Math.max(2, state.progress * 100)}%` }} />
+          <span>{state.label} {Math.round(state.progress * 100)} %</span>
+        </div>
+      ) : null}
+      {state.status === "error" ? <p className="solar-hint solar-error">{state.message}</p> : null}
+      {result ? (
+        <p className="solar-hint">
+          {result.faces.length} roof face{result.faces.length === 1 ? "" : "s"} · {(result.rayCount / 1e6).toFixed(1)} M rays · {(result.elapsedMs / 1000).toFixed(1)} s ·{" "}
+          {analysis.climateSource === "nasa-power" ? "NASA POWER climate" : "clear-sky climate"}
+        </p>
+      ) : null}
+      {result && result.faces.length === 0 ? (
+        <p className="solar-hint solar-warning">No roof faces of 1 m² or more. Check the scale in Workspace settings: a house model is usually 1:100.</p>
+      ) : null}
+      {analysis.climateNote ?<p className="solar-hint solar-warning">{analysis.climateNote}</p> : null}
+      {analysis.stale && !running ? <p className="solar-hint solar-warning">The model or site has changed since this analysis. Re-analyse to update it.</p> : null}
+      {result ? (
+        <div className="solar-heat-controls">
+          <label className="solar-check">
+            <input type="checkbox" checked={analysis.showHeatMap} onChange={(event) => analysis.onShowHeatMapChange(event.target.checked)} />
+            <span>Heat map</span>
+          </label>
+          <div className="solar-segmented" role="group" aria-label="Heat map period">
+            <button type="button" className={analysis.heatMapPeriod === "year" ? "active" : ""} onClick={() => analysis.onHeatMapPeriodChange("year")}>
+              Year
+            </button>
+            <button type="button" className={analysis.heatMapPeriod === "month" ? "active" : ""} onClick={() => analysis.onHeatMapPeriodChange("month")}>
+              {MONTH_NAMES[month]}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {result && analysis.range ? (
+        <div className="solar-legend" aria-label="Heat map scale">
+          <div className="solar-legend-bar" style={{ background: heatGradientCss() }} />
+          <div className="solar-legend-labels">
+            <span>{Math.round(analysis.range.min)}</span>
+            <span>kWh/m² {analysis.heatMapPeriod === "year" ? "per year" : `in ${MONTH_NAMES[month]}`}</span>
+            <span>{Math.round(analysis.range.max)}</span>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SurfaceList({
+  surfaces,
+  panelTypes,
+  selectedId,
+  month,
+  analysis,
+  onSelect,
+  onMonthChange,
+  onSurfacesChange,
+}: {
+  surfaces: SolarSurface[];
+  panelTypes: MockPanelType[];
+  selectedId: string | null;
+  month: number;
+  analysis: SolarAnalysisView;
+  onSelect: (id: string | null) => void;
+  onMonthChange: (month: number) => void;
+  onSurfacesChange: (surfaces: SolarSurface[]) => void;
+}) {
+  const update = (id: string, patch: Partial<SolarSurface>) => onSurfacesChange(surfaces.map((surface) => (surface.id === id ? { ...surface, ...patch } : surface)));
+  const annualMin = Math.min(...surfaces.map((s) => s.irradiationKwhM2));
+  const annualMax = Math.max(...surfaces.map((s) => s.irradiationKwhM2));
+
+  const exportCsv = () => {
+    const blob = new Blob([surfaceIrradiationCsv(surfaces)], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "solar-roof-irradiation.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
-    <ul className="solar-surfaces">
-      {surfaces.map((surface) => {
-        const type = panelTypes.find((candidate) => candidate.id === surface.panelTypeId);
-        const capacity = type ? Math.floor((surface.areaM2 * 0.8) / (type.width * type.height)) : 0;
-        const heat = Math.max(0, Math.min(1, (surface.irradiationKwhM2 - 500) / 700));
-        return (
-          <li key={surface.id} className={selectedId === surface.id ? "selected" : ""}>
-            <button type="button" className="solar-surface-main" onClick={() => setSelectedId(surface.id)}>
-              <span className="solar-heat" style={{ background: `hsl(${(1 - heat) * 220}, 85%, 52%)` }} title={`${surface.irradiationKwhM2} kWh/m²/yr`} />
-              <span className="solar-surface-name">
-                <strong>{surface.name}</strong>
-                <span>
-                  {surface.tiltDeg}° tilt · {compass(surface.azimuthDeg)} ({surface.azimuthDeg}°) · {surface.areaM2} m²
-                </span>
-                <span>
-                  {surface.irradiationKwhM2} kWh/m²/yr · shading {surface.shadingLossPct.toFixed(1)} %
-                </span>
-              </span>
-            </button>
-            {selectedId === surface.id ? (
-              <div className="solar-surface-edit">
-                <select aria-label="Panel type" value={surface.panelTypeId} onChange={(event) => update(surface.id, { panelTypeId: event.target.value })}>
-                  {panelTypes.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </select>
-                <div className="solar-stepper">
-                  <button type="button" aria-label="Fewer panels" disabled={surface.panelCount <= 0} onClick={() => update(surface.id, { panelCount: surface.panelCount - 1 })}>
-                    −
-                  </button>
-                  <span>
-                    {surface.panelCount} / {capacity}
-                  </span>
-                  <button type="button" aria-label="More panels" disabled={surface.panelCount >= capacity} onClick={() => update(surface.id, { panelCount: surface.panelCount + 1 })}>
-                    +
+    <div className="solar-surfaces-wrap">
+      <AnalysisPanel analysis={analysis} month={month} surfaceCount={surfaces.length} />
+      {surfaces.length === 0 ? (
+        <p className="solar-hint">Analyse the roof to find its faces, shade them with the model and the sun, and see each face's monthly kWh/m².</p>
+      ) : (
+        <ul className="solar-surfaces">
+          {surfaces.map((surface) => {
+            const type = panelTypes.find((candidate) => candidate.id === surface.panelTypeId);
+            const capacity = type ? Math.floor((surface.areaM2 * 0.8) / (type.width * type.height)) : 0;
+            const heat = annualMax > annualMin ? (surface.irradiationKwhM2 - annualMin) / (annualMax - annualMin) : 1;
+            const selected = selectedId === surface.id;
+            return (
+              <li key={surface.id} className={`${selected ? "selected" : ""} ${surface.enabled ? "" : "disabled"}`}>
+                <div className="solar-surface-head">
+                  <input
+                    type="checkbox"
+                    checked={surface.enabled}
+                    aria-label={`Use ${surface.name} for panels`}
+                    title="Use this face for panels"
+                    onChange={(event) => update(surface.id, { enabled: event.target.checked })}
+                  />
+                  <button type="button" className="solar-surface-main" aria-expanded={selected} onClick={() => onSelect(selected ? null : surface.id)}>
+                    <span className="solar-heat" style={{ background: heatColourCss(heat) }} title={`${surface.irradiationKwhM2} kWh/m²/yr`} />
+                    <span className="solar-surface-name">
+                      <strong>{surface.name}</strong>
+                      <span>
+                        {surface.tiltDeg}° tilt · {compassPoint(surface.azimuthDeg)} ({surface.azimuthDeg}°) · {surface.areaM2} m²
+                      </span>
+                      <span>
+                        {surface.irradiationKwhM2} kWh/m²/yr · shading {surface.shadingLossPct.toFixed(1)} %
+                      </span>
+                    </span>
                   </button>
                 </div>
-              </div>
-            ) : null}
+                {selected ? (
+                  <div className="solar-surface-edit">
+                    <MonthlyIrradiation surface={surface} month={month} onMonthChange={onMonthChange} />
+                    {surface.enabled ? (
+                      <div className="solar-surface-panels">
+                        <select aria-label="Panel type" value={surface.panelTypeId} onChange={(event) => update(surface.id, { panelTypeId: event.target.value })}>
+                          {panelTypes.map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>
+                              {candidate.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="solar-stepper">
+                          <button type="button" aria-label="Fewer panels" disabled={surface.panelCount <= 0} onClick={() => update(surface.id, { panelCount: surface.panelCount - 1 })}>
+                            −
+                          </button>
+                          <span>
+                            {surface.panelCount} / {capacity}
+                          </span>
+                          <button type="button" aria-label="More panels" disabled={surface.panelCount >= capacity} onClick={() => update(surface.id, { panelCount: surface.panelCount + 1 })}>
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+          <li className="solar-surfaces-footer">
+            <button type="button" disabled title="Comes with phase 5">
+              Place panels…
+            </button>
+            <button type="button" onClick={exportCsv} title="Monthly kWh/m² per roof face">
+              Export kWh/m² CSV
+            </button>
           </li>
-        );
-      })}
-      <li className="solar-surfaces-footer">
-        <button type="button" disabled title="Comes with phase 5">
-          Place panels…
-        </button>
-        <button type="button" disabled title="Comes with phase 4">
-          Detect roof faces
-        </button>
-      </li>
-    </ul>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function MonthlyIrradiation({ surface, month, onMonthChange }: { surface: SolarSurface; month: number; onMonthChange: (month: number) => void }) {
+  const values = surface.monthlyKwhM2;
+  const open = surface.unshadedMonthlyKwhM2;
+  const max = Math.max(1, ...open, ...values);
+  const chartHeight = 72;
+  const barWidth = 18;
+  const gap = 4;
+  const width = values.length * (barWidth + gap);
+  const total = values.reduce((a, b) => a + b, 0);
+  const openTotal = open.reduce((a, b) => a + b, 0);
+  const loss = (shaded: number, unshaded: number) => (unshaded > 0 ? Math.max(0, (1 - shaded / unshaded) * 100) : 0);
+  return (
+    <div className="solar-irradiation">
+      <svg className="solar-chart" viewBox={`0 0 ${width} ${chartHeight + 16}`} role="img" aria-label={`Monthly irradiation on ${surface.name}, kWh/m²`}>
+        {values.map((value, index) => {
+          const x = index * (barWidth + gap) + gap / 2;
+          const h = (value / max) * chartHeight;
+          const hOpen = (open[index] / max) * chartHeight;
+          return (
+            <g key={index} className={`solar-bar ${index === month ? "active" : ""}`} onClick={() => onMonthChange(index)}>
+              <title>{`${MONTH_NAMES[index]}: ${value.toFixed(1)} kWh/m² (${open[index].toFixed(1)} unshaded)`}</title>
+              <rect className="solar-bar-ghost" x={x} y={chartHeight - hOpen} width={barWidth} height={Math.max(1, hOpen)} rx={2} />
+              <rect x={x} y={chartHeight - h} width={barWidth} height={Math.max(1, h)} rx={2} />
+              <text x={x + barWidth / 2} y={chartHeight + 12} textAnchor="middle">
+                {MONTH_NAMES[index][0]}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      <table className="solar-table">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>kWh/m²</th>
+            <th>Unshaded</th>
+            <th>Shading</th>
+          </tr>
+        </thead>
+        <tbody>
+          {values.map((value, index) => (
+            <tr key={index} className={index === month ? "active" : ""} onClick={() => onMonthChange(index)}>
+              <td>{MONTH_NAMES[index]}</td>
+              <td>{value.toFixed(1)}</td>
+              <td>{open[index].toFixed(1)}</td>
+              <td>{loss(value, open[index]).toFixed(1)} %</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td>Year</td>
+            <td>{total.toFixed(0)}</td>
+            <td>{openTotal.toFixed(0)}</td>
+            <td>{loss(total, openTotal).toFixed(1)} %</td>
+          </tr>
+        </tfoot>
+      </table>
+      <p className="solar-hint">Sky view {Math.round(surface.skyViewFactor * 100)} %. Light bars: the same face with nothing in the way.</p>
+    </div>
   );
 }
 

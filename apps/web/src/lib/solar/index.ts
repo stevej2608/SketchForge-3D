@@ -5,3 +5,7 @@ export * from "./pvYield";
 export * from "./site";
 export * from "./sunView";
 export * from "./planarFaces";
+export * from "./rayScene";
+export * from "./shading";
+export * from "./heatMap";
+export * from "./surfaces";

@@ -67,6 +67,7 @@ import type { CadModifierEdge } from "@/lib/cadModifierTypes";
 // SOLAR: sun lighting for solar mode
 import type { SolarSunLight } from "@/components/solar/SolarMode";
 import { applySolarShadowToNewShape, applySolarSun, applySolarToWorkplane } from "@/components/solar/solarLighting";
+import { applySolarHeatMap, type SolarHeatMap } from "@/components/solar/solarHeatMap";
 
 const WORKPLANE_WIDTH = 200;
 const WORKPLANE_DEPTH = 140;
@@ -200,6 +201,7 @@ type WorkplaneViewportProps = {
   resolvedTheme?: ResolvedAppTheme;
   onThemePreferenceChange?: (preference: AppThemePreference) => void;
   solarSun?: SolarSunLight | null; // SOLAR:
+  solarHeatMap?: SolarHeatMap | null; // SOLAR:
 };
 
 type WorkspaceSettings = WorkplaneWorkspaceSettings;
@@ -2372,6 +2374,7 @@ export function WorkplaneViewport({
   resolvedTheme = "light",
   onThemePreferenceChange,
   solarSun = null, // SOLAR:
+  solarHeatMap = null, // SOLAR:
 }: WorkplaneViewportProps) {
   const [snapOpen, setSnapOpen] = useState(false);
   const [snap, setSnap] = useState<GridSize>(() => normalizeSnapGrid(initialSnap, DEFAULT_SNAP_GRID));
@@ -5032,6 +5035,14 @@ export function WorkplaneViewport({
     applySolarSun(state.renderer, state.keyLight, state.hemiLight, state.shapeLayer, state.workplaneLayer, solarSun);
     state.needsRender = true;
   }, [solarSun]);
+
+  // SOLAR: irradiation heat map over the analysed roof faces
+  useEffect(() => {
+    const state = threeRef.current;
+    if (!state) return;
+    applySolarHeatMap(state.scene, solarHeatMap);
+    state.needsRender = true;
+  }, [solarHeatMap]);
 
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>
