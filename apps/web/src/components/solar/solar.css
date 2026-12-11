@@ -986,3 +986,128 @@
   display: flex;
   grid-template-columns: none;
 }
+
+/* Best angle */
+.solar-best-angle {
+  display: grid;
+  gap: 8px;
+}
+
+.solar-best-angle .solar-wide-button {
+  justify-content: center;
+}
+
+.solar-best-angle .solar-stats {
+  margin-bottom: 0;
+}
+
+.solar-best-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11px;
+}
+
+.solar-best-mount {
+  padding: 8px;
+  border: 1px solid var(--line, rgba(127, 127, 127, 0.3));
+  border-radius: 6px;
+}
+
+.solar-best-mount p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.solar-button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+
+.solar-button-row button {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--tile);
+  cursor: pointer;
+}
+
+.solar-button-row button:hover {
+  border-color: var(--solar-accent);
+}
+
+.solar-angle-chart {
+  margin: 0;
+}
+
+.solar-angle-chart svg {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  margin: 0 auto;
+}
+
+.solar-angle-chart figcaption {
+  color: var(--muted-strong);
+  font-size: 10px;
+  text-align: center;
+}
+
+.solar-angle-ring {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-dasharray: 2 3;
+  stroke-width: 0.8;
+}
+
+.solar-angle-label {
+  fill: var(--muted-strong);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.solar-angle-best {
+  fill: #fff;
+  stroke: #1d1600;
+  stroke-width: 1.5;
+}
+
+.solar-angle-current {
+  fill: none;
+  stroke: #1d1600;
+  stroke-width: 2;
+}
+
+.solar-angle-mount {
+  fill: var(--solar-accent);
+  stroke: #1d1600;
+  stroke-width: 1.2;
+}
+
+.solar-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 3px 0 8px;
+  border: 1.5px solid #1d1600;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+.solar-key.best {
+  background: #fff;
+}
+
+.solar-key.mount {
+  border-radius: 1px;
+  background: var(--solar-accent);
+  transform: rotate(45deg);
+}
+
+.solar-best-table td:nth-child(2) {
+  text-align: left;
+}

@@ -21,6 +21,7 @@ import { groupLabel, type ArrayYield, type BestOrientation } from "@/lib/solar/p
 import type { MonthlyClimate } from "@/lib/solar/climate";
 import type { HeatMapPeriod } from "./SolarMode";
 import type { SolarShadingState } from "./useSolarShading";
+import { BestAngleSection, type SolarBestAngleView } from "./BestAngleSection";
 import { MONTH_NAMES } from "@/lib/solar/sunView";
 import { timeZoneOptions, type SolarSite } from "@/lib/solar/site";
 
@@ -107,6 +108,7 @@ type SolarSidebarProps = {
   analysis: SolarAnalysisView;
   placement: SolarPlacementView;
   yieldView: SolarYieldView;
+  bestAngle: SolarBestAngleView;
   month: number;
   onMonthChange: (month: number) => void;
   onSiteChange: (patch: Partial<SolarSite>) => void;
@@ -121,7 +123,7 @@ type SolarSidebarProps = {
   onClose: () => void;
 };
 
-type SectionId = "site" | "library" | "surfaces" | "yield";
+type SectionId = "site" | "library" | "surfaces" | "angle" | "yield";
 
 function Section({ id, title, open, onToggle, children, badge }: { id: SectionId; title: string; open: boolean; onToggle: (id: SectionId) => void; children: ReactNode; badge?: string }) {
   return (
@@ -138,7 +140,7 @@ function Section({ id, title, open, onToggle, children, badge }: { id: SectionId
 
 export function SolarSidebar(props: SolarSidebarProps) {
   const { site, panelTypes, surfaces, month } = props;
-  const [open, setOpen] = useState<Record<SectionId, boolean>>({ site: true, library: false, surfaces: true, yield: true });
+  const [open, setOpen] = useState<Record<SectionId, boolean>>({ site: true, library: false, surfaces: true, angle: false, yield: true });
   const toggle = (id: SectionId) => setOpen((current) => ({ ...current, [id]: !current[id] }));
 
   return (
@@ -178,6 +180,9 @@ export function SolarSidebar(props: SolarSidebarProps) {
             onMonthChange={props.onMonthChange}
             onSurfacesChange={props.onSurfacesChange}
           />
+        </Section>
+        <Section id="angle" title="Best angle" open={open.angle} onToggle={toggle}>
+          <BestAngleSection view={props.bestAngle} />
         </Section>
         <Section id="yield" title="Yield" open={open.yield} onToggle={toggle} badge={props.yieldView.result?.panelCount ? `${props.yieldView.result.kWp.toFixed(2)} kWp` : undefined}>
           <YieldSection view={props.yieldView} panelTypes={panelTypes} month={month} onMonthChange={props.onMonthChange} />

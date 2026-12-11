@@ -18,6 +18,7 @@ import {
   mountSpec,
   mountedPanelShape,
   normalizePanelPlacement,
+  PANEL_MOUNT_LIMITS,
   panelMatchesType,
   panelMountOf,
   panelOrientationOf,
@@ -29,6 +30,7 @@ import {
   type RemountContext,
 } from "@/lib/solar/panelMount";
 import { defaultPanelTypeId, findPanelType, panelLibrary, projectPanelTypes, type PanelType } from "@/lib/solar/panelTypes";
+import { angleReport, gridTotals, mountOptions, seasonMonths, type Season } from "@/lib/solar/bestAngle";
 import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, panelFaceIndex, placedPanels } from "@/lib/solar/panelYield";
 import { analysisInputsKey, isSavableClimate, sameSavedAnalysis, savedSurfaceChoices, surfaceChoicesFromSaved, type SavedSolarAnalysis } from "@/lib/solar/projectData";
 import { cellValues, valueRange, type ShadingResult } from "@/lib/solar/shading";
@@ -46,6 +48,8 @@ import { SolarTimeBar } from "./SolarTimeBar";
 import { SunOverlay } from "./SunOverlay";
 import { readPanelTypeDefaults, readPlacementDefaults, writePanelTypeDefaults, writePlacementDefaults } from "./panelTypeDefaults";
 import { useSolarShading } from "./useSolarShading";
+import { useSolarBestAngle, type BestAngleTarget } from "./useSolarBestAngle";
+import type { SolarBestAngleView } from "./BestAngleSection";
 
 /** What the viewport needs to place its key light as the sun. */
 export type SolarSunLight = {
@@ -86,6 +90,9 @@ export type HeatMapPeriod = "year" | "month";
 const CELL_SIZE_M = 0.25;
 const SUN_STEP_MINUTES = 15;
 const HEAT_MAP_LIFT_M = 0.03;
+/** Best angle: how far above the roof (or panel underside) to look from, and the most points on a face. */
+const ANGLE_POINT_LIFT_M = 0.1;
+const ANGLE_MAX_FACE_POINTS = 64;
 
 // NASA POWER climate per site, for this browser session (it never changes for a site).
 const climateCache = new Map<string, MonthlyClimate>();
@@ -607,6 +614,106 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
   );
   const faceNames = useMemo(() => surfaces.map((surface) => surface.name), [surfaces]);
 
+  // ---------------------------------------------------------------- best angle
+  // Traces the sun and sky from the selected panels (or the selected face) and sweeps every
+  // tilt and direction there, so shading by the house counts. Run on demand.
+  const bestAngle = useSolarBestAngle();
+  const [angleSeason, setAngleSeason] = useState<Season>("year");
+  const [angleCustomMonths, setAngleCustomMonths] = useState<number[]>(() => seasonMonths("winter", latitude));
+  // Bumped whenever the building (not the panels) changes, so an old result shows as out of date.
+  const sceneVersion = useRef({ shapes: buildingShapes, version: 0 });
+  if (!sameItems(sceneVersion.current.shapes, buildingShapes)) sceneVersion.current = { shapes: buildingShapes, version: sceneVersion.current.version + 1 };
+  const sceneVersionNumber = sceneVersion.current.version;
+  const angleTarget = useMemo<BestAngleTarget | null>(() => {
+    const lift = ANGLE_POINT_LIFT_M / metresPerUnit;
+    const base = `${sceneVersionNumber}|${latitude},${longitude},${site.northAngleDeg}|${metresPerUnit}`;
+    const ids = new Set(selectedPanels.map((shape) => shape.id));
+    const poses = panels.filter((panel) => ids.has(panel.id));
+    if (poses.length) {
+      const first = poses[0];
+      const sameAngle = poses.every((p) => Math.abs(p.tiltDeg - first.tiltDeg) < 0.5 && (p.tiltDeg < 0.5 || Math.abs(((p.azimuthDeg - first.azimuthDeg + 540) % 360) - 180) < 0.5));
+      const points = poses.map((p) => p.baseCentre.map((value, k) => value + p.baseNormal[k] * lift) as [number, number, number]);
+      return {
+        key: `panels:${points.map((point) => point.map((v) => v.toFixed(2)).join(",")).join(";")}|${base}`,
+        kind: "panels",
+        label: `${poses.length} selected panel${poses.length === 1 ? "" : "s"}`,
+        faceIndex: panelFaceIndex(first, faces, maxPanelHeight),
+        current: sameAngle ? { tiltDeg: first.tiltDeg, azimuthDeg: first.tiltDeg < 0.5 ? 180 : first.azimuthDeg } : null,
+        points,
+      };
+    }
+    const face = result && selectedFaceIndex >= 0 ? result.faces[selectedFaceIndex] : null;
+    if (!face) return null;
+    const { grid } = face;
+    const inside: number[] = [];
+    for (let cell = 0; cell < grid.inside.length; cell += 1) if (grid.inside[cell]) inside.push(cell);
+    const stride = Math.max(1, Math.ceil(inside.length / ANGLE_MAX_FACE_POINTS));
+    const points = inside
+      .filter((_, i) => i % stride === 0)
+      .map((cell) => [0, 1, 2].map((k) => grid.points[cell * 3 + k] + grid.normal[k] * lift) as [number, number, number]);
+    return {
+      key: `face:${face.face.id}|${base}`,
+      kind: "face",
+      label: surfaces[selectedFaceIndex]?.name ?? `Face ${selectedFaceIndex + 1}`,
+      faceIndex: selectedFaceIndex,
+      current: { tiltDeg: face.face.tiltDeg, azimuthDeg: face.face.azimuthDeg },
+      points,
+    };
+  }, [selectedPanels, panels, faces, maxPanelHeight, result, selectedFaceIndex, surfaces, metresPerUnit, sceneVersionNumber, latitude, longitude, site.northAngleDeg]);
+
+  const runBestAngle = useCallback(async () => {
+    if (!angleTarget) return;
+    const { climate: angleClimate } = await loadClimate();
+    bestAngle.run({ target: angleTarget, positions: scenePositions(shapes), climate: angleClimate, stepMinutes: SUN_STEP_MINUTES, northAngleDeg: site.northAngleDeg });
+  }, [angleTarget, loadClimate, bestAngle, shapes, site.northAngleDeg]);
+
+  const angleRun = bestAngle.state.status === "done" ? bestAngle.state.run : null;
+  const angleSamples = useMemo(() => (angleRun ? yearSkySamples(angleRun.climate, { stepMinutes: angleRun.stepMinutes }) : null), [angleRun]);
+  const chosenMonthsKey = angleSeason === "custom" ? angleCustomMonths.join(",") : `${angleSeason}|${latitude >= 0}`;
+  const chosenMonths = useMemo(
+    () => (angleSeason === "custom" ? angleCustomMonths : seasonMonths(angleSeason, latitude)),
+    // Keyed on the months themselves, not the array's identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chosenMonthsKey],
+  );
+  const angleUpToDate = Boolean(angleRun && angleTarget && angleTarget.key === angleRun.target.key);
+  // The present angle follows the live selection (e.g. after re-mounting the panels this way).
+  const angleCurrent = angleUpToDate ? angleTarget!.current : angleRun?.target.current ?? null;
+  const angleMounts = useMemo(() => {
+    const face = angleRun ? faces[angleRun.target.faceIndex] : undefined;
+    return face ? mountOptions(face.outline.frame, latitude, site.northAngleDeg, PANEL_MOUNT_LIMITS.tiltDeg.max, 5) : null;
+  }, [angleRun, faces, latitude, site.northAngleDeg]);
+  const angleReportValue = useMemo(
+    () =>
+      angleRun && angleSamples
+        ? angleReport({ exposure: angleRun.exposure, months: angleSamples, grid: angleRun.grid, chosen: chosenMonths, current: angleCurrent, mounts: angleMounts ?? undefined })
+        : null,
+    [angleRun, angleSamples, chosenMonths, angleCurrent, angleMounts],
+  );
+  const angleTotals = useMemo(() => (angleRun ? gridTotals(angleRun.grid, chosenMonths) : null), [angleRun, chosenMonths]);
+  const angleMount = angleReportValue?.mount ?? null;
+
+  const bestAngleView: SolarBestAngleView = {
+    targetLabel: angleTarget?.label ?? null,
+    running: bestAngle.state.status === "running",
+    error: bestAngle.state.status === "error" ? bestAngle.state.message : null,
+    resultLabel: angleRun?.target.label ?? null,
+    resultKind: angleRun?.target.kind ?? null,
+    upToDate: angleUpToDate,
+    report: angleReportValue,
+    chart: angleRun && angleTotals ? { tilts: angleRun.grid.tilts, azimuths: angleRun.grid.azimuths, totals: angleTotals } : null,
+    season: angleSeason,
+    customMonths: angleCustomMonths,
+    latitude,
+    onSeasonChange: setAngleSeason,
+    onCustomMonthsChange: setAngleCustomMonths,
+    onRun: () => void runBestAngle(),
+    faceName: angleRun && angleRun.target.faceIndex >= 0 ? surfaces[angleRun.target.faceIndex]?.name ?? null : null,
+    canMountSelected: Boolean(angleMount && angleUpToDate && angleRun?.target.kind === "panels" && selectedPanels.length),
+    onMountSelected: () => angleMount && remountSelected({ tiltDeg: angleMount.frameTiltDeg, facing: angleMount.facing }),
+    onUseForPlacement: () => angleMount && updateSettings({ tiltDeg: angleMount.frameTiltDeg, facing: angleMount.facing }),
+  };
+
   const analysis: SolarAnalysisView = {
     state: shading.state,
     stale,
@@ -695,6 +802,7 @@ export function SolarMode({ workspace, shapes, selectedIds, onSiteChange, onPane
         analysis={analysis}
         placement={placement}
         yieldView={yieldView}
+        bestAngle={bestAngleView}
         month={month}
         onMonthChange={setMonth}
         onSiteChange={(patch) => onSiteChange(patchSolarSite(site, patch))}

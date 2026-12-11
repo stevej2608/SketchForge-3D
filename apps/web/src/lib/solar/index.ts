@@ -15,3 +15,4 @@ export * from "./panelYield";
 export * from "./compass";
 export * from "./projectData";
 export * from "./panelMount";
+export * from "./bestAngle";
