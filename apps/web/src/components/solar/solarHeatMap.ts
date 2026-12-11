@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+import { faceOutlineSegments } from "@/lib/solar/faceOutline";
 import type { FaceGrid } from "@/lib/solar/shading";
 
 // Draws the irradiation heat map over the analysed roof faces. Called from a
@@ -88,6 +89,9 @@ function faceMesh(face: SolarHeatMapFace, lift: number) {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
+    // The roof under it already wrote depth. Not writing it here keeps the offset
+    // (large at grazing angles) from hiding the selected face's outline.
+    depthWrite: false,
     toneMapped: false,
   });
   const mesh = new THREE.Mesh(geometry, material);
@@ -98,32 +102,26 @@ function faceMesh(face: SolarHeatMapFace, lift: number) {
 }
 
 function faceOutline(face: SolarHeatMapFace, lift: number) {
-  const [nx, ny, nz] = face.grid.normal;
-  const geometry = new THREE.BufferGeometry();
-  const positions = new Float32Array(face.positions.length);
-  for (let i = 0; i < positions.length; i += 3) {
-    positions[i] = face.positions[i] + nx * lift * 2;
-    positions[i + 1] = face.positions[i + 1] + ny * lift * 2;
-    positions[i + 2] = face.positions[i + 2] + nz * lift * 2;
-  }
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  // Only the boundary: edges between coplanar triangles are dropped.
-  const edges = new THREE.EdgesGeometry(geometry, 1);
-  geometry.dispose();
   const lineGeometry = new LineSegmentsGeometry();
-  lineGeometry.setPositions(edges.getAttribute("position").array as Float32Array);
-  edges.dispose();
-  // A 3 px line drawn over everything, so the selected face stands out from any angle.
-  const material = new LineMaterial({ color: 0xffffff, linewidth: 3, worldUnits: false, depthTest: false, depthWrite: false, transparent: true });
-  material.toneMapped = false;
-  const lines = new LineSegments2(lineGeometry, material);
+  lineGeometry.setPositions(faceOutlineSegments(face.positions, face.grid.normal, lift * 2, lift * 2));
+  // Two passes of the same 3 px line: solid where the face can be seen, faint where
+  // other geometry hides it, so the selection never draws over a wall in front.
+  // Both are transparent so they draw after the (transparent) model, not under it.
+  const visible = new LineMaterial({ color: 0xffffff, linewidth: 3, worldUnits: false, depthTest: true, depthWrite: false, transparent: true });
+  const hidden = new LineMaterial({ color: 0xffffff, linewidth: 2, worldUnits: false, depthTest: true, depthFunc: THREE.GreaterDepth, depthWrite: false, transparent: true, opacity: 0.2 });
+  const group = new THREE.Group();
+  group.name = `SolarHeatMapOutline-${face.id}`;
   const size = new THREE.Vector2();
-  lines.onBeforeRender = (renderer) => {
-    renderer.getSize(size);
-    material.resolution.copy(size);
-  };
-  lines.frustumCulled = false;
-  lines.name = `SolarHeatMapOutline-${face.id}`;
-  lines.renderOrder = 10;
-  return lines;
+  for (const [material, order] of [[hidden, 10], [visible, 11]] as const) {
+    material.toneMapped = false;
+    const lines = new LineSegments2(lineGeometry, material);
+    lines.onBeforeRender = (renderer) => {
+      renderer.getSize(size);
+      material.resolution.copy(size);
+    };
+    lines.frustumCulled = false;
+    lines.renderOrder = order;
+    group.add(lines);
+  }
+  return group;
 }
