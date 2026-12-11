@@ -62,6 +62,10 @@ The block is omitted when no site is set, so projects without one are unchanged 
 - `width` and `height` are metres; `efficiency` is 0–1; `tempCoefficient` is %/°C. Out-of-range numbers are clamped and a bad `colour` falls back to `#1d2b3a`.
 - The key is omitted until the project has a library. An empty array means the user deleted every type of their own.
 
+### Optional solar panel marker on objects (`solarPanel`)
+
+A placed solar panel is an ordinary `box` object whose definition also carries `"solarPanel": { "panelTypeId": "builtin-400" }`. Its size, colour and orientation are the box's own fields (`width` × `depth` lie on the roof, `height` is the panel's thickness, `rotationX`/`rotation`/`rotationZ` tilt it); the solar planner resizes and recolours it when its panel type changes. Readers that don't know the key keep it as a plain box. It does not change the format version.
+
 Object nodes keep stable SketchForge object IDs. Groups refer to child node IDs instead of array positions. Fillet/chamfer history refers to explicit “before” nodes. Feature dependencies are explicit and checked for cycles.
 
 Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version remains in the shape definition. Each distinct edge array is stored once, including references from groups and reversible edge-treatment history. Mesh coordinate arrays, B-Rep strings, and image data URLs are encoded and hashed once per immutable resource. Weak caches and a bounded text cache reuse this work on subsequent saves. Import restores shared mesh and edge objects across undo states. Long node traversals yield to the event loop between batches.

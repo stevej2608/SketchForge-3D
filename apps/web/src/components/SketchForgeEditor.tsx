@@ -4,6 +4,7 @@ import { Check, Circle as CircleIcon, CloudUpload, Download, Eye, FolderOpen, He
 // SOLAR: solar planner UI (phase M mock-up)
 import { SolarMode, type SolarSunLight } from "@/components/solar/SolarMode";
 import type { SolarHeatMap } from "@/components/solar/solarHeatMap";
+import type { SolarPlaceController } from "@/components/solar/panelPlacer";
 import type manifoldModule from "manifold-3d";
 import type { ManifoldToplevel } from "manifold-3d";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -5531,6 +5532,7 @@ export function SketchForgeEditor({
   const [solarMode, setSolarMode] = useState(false);
   const [solarSun, setSolarSun] = useState<SolarSunLight | null>(null);
   const [solarHeatMap, setSolarHeatMap] = useState<SolarHeatMap | null>(null);
+  const [solarPlacer, setSolarPlacer] = useState<SolarPlaceController | null>(null);
   const [sketchActive, setSketchActive] = useState(false);
   const [activeSketchWorkplane, setActiveSketchWorkplane] = useState<PlacementWorkplane>(
     () => normalizePlacementWorkplane(initialPlacementWorkplane, initialPlacementElevation),
@@ -9281,6 +9283,7 @@ export function SketchForgeEditor({
           onThemePreferenceChange={onThemePreferenceChange}
           solarSun={solarMode ? solarSun : null} // SOLAR:
           solarHeatMap={solarMode ? solarHeatMap : null} // SOLAR:
+          solarPlace={solarMode ? solarPlacer : null} // SOLAR: Place Panels pointer hook
           />
         )}
       </div>
@@ -9292,6 +9295,8 @@ export function SketchForgeEditor({
           onHeatMapChange={setSolarHeatMap}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
           onPanelTypesChange={(panelTypes) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, panelTypes }, snap: snapGridRef.current })}
+          onShapesEdit={(edit, message) => commitShapes(edit(shapesRef.current), selectedIdsRef.current, message)}
+          onPlaceControllerChange={setSolarPlacer}
           onSunChange={setSolarSun}
           onClose={() => setSolarMode(false)}
         />

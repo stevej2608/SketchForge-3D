@@ -216,6 +216,13 @@ describe("SketchForge .skf project packages", () => {
     expect(document.assets.filter((entry) => entry.kind === "derived-mesh")).toHaveLength(0);
   });
 
+  it("keeps the solar panel marker on a placed panel", async () => {
+    const panel = shape("box", "panel-1", { width: 11.3, depth: 17.2, height: 0.4, rotationX: -22, solarPanel: { panelTypeId: "builtin-400" } });
+    const restored = await importSkfProject(await exportSkfProject(input([panel, shape("box", "plain")])));
+    expect(restored.shapes.find((s) => s.id === "panel-1")?.solarPanel).toEqual({ panelTypeId: "builtin-400" });
+    expect(restored.shapes.find((s) => s.id === "plain")?.solarPanel).toBeUndefined();
+  });
+
   it("preserves an oriented placement workplane", async () => {
     const placementWorkplane = placementWorkplaneFromSurface(
       { x: 12, y: 8, z: -3 },

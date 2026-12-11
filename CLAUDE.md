@@ -17,7 +17,7 @@ Tick a box when its session is done and committed. Session numbers match the "Se
 - [x] 5. Phase 4: `planarFaces.ts` (group mesh into roof faces) + tests
 - [x] 6. Phase 4: shading worker + heat map + monthly kWh/m²
 - [x] 7. Phase 5: panel type library (clone / rename / edit)
-- [ ] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
+- [x] 8. Phase 5: Place Panels mode + yield sidebar + CSV export
 - [ ] 9. Phase 5: site presets (tree, fence, chimney, optional house helper)
 - [ ] 10. Phase 6 (later): MCP solar tools, inverter/strings, seasonal trees
 

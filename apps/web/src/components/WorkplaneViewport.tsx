@@ -68,6 +68,8 @@ import type { CadModifierEdge } from "@/lib/cadModifierTypes";
 import type { SolarSunLight } from "@/components/solar/SolarMode";
 import { applySolarShadowToNewShape, applySolarSun, applySolarToWorkplane } from "@/components/solar/solarLighting";
 import { applySolarHeatMap, type SolarHeatMap } from "@/components/solar/solarHeatMap";
+import { applySolarPanelPreview } from "@/components/solar/solarPanelPreview";
+import type { SolarPlaceController, SolarPointerEvent } from "@/components/solar/panelPlacer";
 
 const WORKPLANE_WIDTH = 200;
 const WORKPLANE_DEPTH = 140;
@@ -202,6 +204,7 @@ type WorkplaneViewportProps = {
   onThemePreferenceChange?: (preference: AppThemePreference) => void;
   solarSun?: SolarSunLight | null; // SOLAR:
   solarHeatMap?: SolarHeatMap | null; // SOLAR:
+  solarPlace?: SolarPlaceController | null; // SOLAR: Place Panels mode
 };
 
 type WorkspaceSettings = WorkplaneWorkspaceSettings;
@@ -2375,6 +2378,7 @@ export function WorkplaneViewport({
   onThemePreferenceChange,
   solarSun = null, // SOLAR:
   solarHeatMap = null, // SOLAR:
+  solarPlace = null, // SOLAR:
 }: WorkplaneViewportProps) {
   const [snapOpen, setSnapOpen] = useState(false);
   const [snap, setSnap] = useState<GridSize>(() => normalizeSnapGrid(initialSnap, DEFAULT_SNAP_GRID));
@@ -5043,6 +5047,69 @@ export function WorkplaneViewport({
     applySolarHeatMap(state.scene, solarHeatMap);
     state.needsRender = true;
   }, [solarHeatMap]);
+
+  // SOLAR: Place Panels mode. Pointer rays go to the placer first (capture phase); when it
+  // uses an event, selection and orbiting don't see it. Its preview is drawn straight in.
+  useEffect(() => {
+    const host = hostRef.current;
+    const state = threeRef.current;
+    if (!solarPlace || !host || !state) return;
+    let dragging = false;
+    const send = (type: SolarPointerEvent["type"], event: PointerEvent) => {
+      const rect = state.renderer.domElement.getBoundingClientRect();
+      const pointer = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(pointer, state.camera);
+      const { origin, direction } = ray.ray;
+      return solarPlace.onPointer({ type, origin: [origin.x, origin.y, origin.z], direction: [direction.x, direction.y, direction.z] });
+    };
+    const swallow = (event: PointerEvent) => {
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!send("down", event)) return;
+      dragging = true;
+      host.setPointerCapture?.(event.pointerId);
+      swallow(event);
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!dragging && event.buttons !== 0) return; // orbiting or panning
+      if (send("move", event) || dragging) swallow(event);
+    };
+    const onUp = (event: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      send("up", event);
+      if (host.hasPointerCapture?.(event.pointerId)) host.releasePointerCapture(event.pointerId);
+      swallow(event);
+    };
+    const onLeave = (event: PointerEvent) => {
+      if (!dragging) send("leave", event);
+    };
+    solarPlace.setPreviewListener((preview) => {
+      applySolarPanelPreview(state.scene, preview);
+      state.needsRender = true;
+    });
+    host.addEventListener("pointerdown", onDown, { capture: true });
+    host.addEventListener("pointermove", onMove, { capture: true });
+    host.addEventListener("pointerup", onUp, { capture: true });
+    host.addEventListener("pointercancel", onUp, { capture: true });
+    host.addEventListener("pointerleave", onLeave);
+    host.style.cursor = "crosshair";
+    return () => {
+      host.removeEventListener("pointerdown", onDown, { capture: true });
+      host.removeEventListener("pointermove", onMove, { capture: true });
+      host.removeEventListener("pointerup", onUp, { capture: true });
+      host.removeEventListener("pointercancel", onUp, { capture: true });
+      host.removeEventListener("pointerleave", onLeave);
+      host.style.cursor = "";
+      solarPlace.setPreviewListener(null);
+      applySolarPanelPreview(state.scene, null);
+      state.needsRender = true;
+    };
+  }, [solarPlace]);
 
   return (
     <main className={`workplane-stage ${challengeTutorial ? `key-tag-tutorial-active ${challengeTutorialCollapsed ? "key-tag-tutorial-collapsed" : ""}` : ""}`}>

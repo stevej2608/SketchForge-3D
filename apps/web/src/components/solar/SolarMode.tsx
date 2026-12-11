@@ -2,17 +2,12 @@
 
 import "./solar.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { clearSkyClimate, climateMatchesSite, fetchNasaPowerClimate, type MonthlyClimate } from "@/lib/solar/climate";
+import { clearSkyClimate, climateMatchesSite, fetchNasaPowerClimate, yearSkySamples, type MonthlyClimate } from "@/lib/solar/climate";
 import { heatMapPixels } from "@/lib/solar/heatMap";
 import { lengthDisplayUnit } from "@/lib/measurementUnits";
-import {
-  MOCK_MONTHLY_KWH,
-  MOCK_PANEL_TYPES,
-  MOCK_SURFACES,
-  mockSystemKwp,
-  mockYieldSummary,
-} from "@/lib/solar/mockData";
-import { defaultPanelTypeId, panelLibrary, projectPanelTypes, repairPanelTypeRefs, type PanelType } from "@/lib/solar/panelTypes";
+import { PANEL_LAYOUT_DEFAULTS, fillRegion, panelShape, panelSpec, poseRectOnFrame, rectsOverlap, type PanelOrientation, type PanelRect } from "@/lib/solar/panelLayout";
+import { defaultPanelTypeId, findPanelType, panelLibrary, projectPanelTypes, type PanelType } from "@/lib/solar/panelTypes";
+import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, panelFaceIndex, placedPanels } from "@/lib/solar/panelYield";
 import { cellValues, valueRange } from "@/lib/solar/shading";
 import { DEFAULT_SOLAR_SITE, metresPerModelUnit, patchSolarSite, type SolarSite } from "@/lib/solar/site";
 import { surfacesFromShading, type SolarSurface } from "@/lib/solar/surfaces";
@@ -20,7 +15,8 @@ import { sunAtClock, sunDirectionScene, sunPathForMonth, sunriseSunset } from "@
 import { buildShapeWorldGeometry } from "@/lib/shapeGeometry";
 import type { WorkplaneShape, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import type { SolarHeatMap } from "./solarHeatMap";
-import { SolarSidebar, type SolarAnalysisView } from "./SolarSidebar";
+import { createPanelPlacer, type PlacerContext, type SolarPlaceController } from "./panelPlacer";
+import { SolarSidebar, type SolarAnalysisView, type SolarPlacementView, type SolarYieldView } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
 import { SunOverlay } from "./SunOverlay";
 import { readPanelTypeDefaults, writePanelTypeDefaults } from "./panelTypeDefaults";
@@ -33,6 +29,9 @@ export type SolarSunLight = {
   altitudeDeg: number;
 };
 
+/** Changes the project's shapes as one undoable step: `edit` gets the current shapes. */
+export type SolarShapesEdit = (edit: (shapes: WorkplaneShape[]) => WorkplaneShape[], message: string) => void;
+
 type SolarModeProps = {
   workspace: WorkplaneWorkspaceSettings;
   /** Every shape in the project; visible, solid ones are the scene the analysis raycasts. */
@@ -41,14 +40,17 @@ type SolarModeProps = {
   onSiteChange: (site: SolarSite) => void;
   /** Persists the project's own panel types (built-ins excluded) into the workspace settings. */
   onPanelTypesChange: (panelTypes: PanelType[]) => void;
+  /** Adds, removes or updates panel shapes. */
+  onShapesEdit: SolarShapesEdit;
   onSunChange: (sun: SolarSunLight) => void;
   onHeatMapChange: (heatMap: SolarHeatMap | null) => void;
+  /** Hands the viewport the Place Panels pointer handler while that mode is on. */
+  onPlaceControllerChange: (controller: SolarPlaceController | null) => void;
   onClose: () => void;
 };
 
 export type HeatMapPeriod = "year" | "month";
 
-const BASE_KWP = mockSystemKwp(MOCK_SURFACES, MOCK_PANEL_TYPES);
 /** Sample spacing and sun step for the in-app analysis. */
 const CELL_SIZE_M = 0.25;
 const SUN_STEP_MINUTES = 15;
@@ -74,12 +76,17 @@ async function siteClimate(latitude: number, longitude: number): Promise<{ clima
   }
 }
 
-/** One triangle soup of every visible, solid shape (holes and hidden shapes left out). */
+/** Shapes that make up the building and its surroundings: everything but placed panels. */
+function sceneShapes(shapes: WorkplaneShape[]) {
+  return shapes.filter((shape) => !shape.solarPanel);
+}
+
+/** One triangle soup of every visible, solid shape (holes, hidden shapes and panels left out). */
 function scenePositions(shapes: WorkplaneShape[]): Float32Array {
   const parts: ArrayLike<number>[] = [];
   let length = 0;
   for (const shape of shapes) {
-    if (shape.hidden || shape.hole) continue;
+    if (shape.hidden || shape.hole || shape.solarPanel) continue;
     const geometry = buildShapeWorldGeometry(shape);
     const array = geometry.getAttribute("position")?.array;
     if (array && array.length) {
@@ -97,7 +104,38 @@ function scenePositions(shapes: WorkplaneShape[]): Float32Array {
   return out;
 }
 
-export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onSunChange, onHeatMapChange, onClose }: SolarModeProps) {
+function sameItems<T>(a: readonly T[], b: readonly T[]) {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+let panelIdCounter = 0;
+function newPanelId() {
+  panelIdCounter += 1;
+  return `solar-panel-${Date.now().toString(36)}-${panelIdCounter.toString(36)}`;
+}
+
+/** A panel shape resized and recoloured to its type, keeping its centre, turn and portrait/landscape. */
+function syncPanelShape(shape: WorkplaneShape, type: PanelType, metresPerUnit: number): WorkplaneShape {
+  const landscape = shape.width > shape.depth;
+  const long = Math.round((Math.max(type.width, type.height) / metresPerUnit) * 1e6) / 1e6;
+  const short = Math.round((Math.min(type.width, type.height) / metresPerUnit) * 1e6) / 1e6;
+  const width = landscape ? long : short;
+  const depth = landscape ? short : long;
+  if (shape.width === width && shape.depth === depth && shape.color === type.colour && shape.solarPanel?.panelTypeId === type.id) return shape;
+  return { ...shape, width, depth, size: Math.max(width, depth), color: type.colour, solarPanel: { panelTypeId: type.id } };
+}
+
+function downloadCsv(text: string, fileName: string) {
+  const blob = new Blob([text], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onShapesEdit, onSunChange, onHeatMapChange, onPlaceControllerChange, onClose }: SolarModeProps) {
   // The site lives in the workspace settings (saved with the project and in .skf).
   const site = workspace.site ?? DEFAULT_SOLAR_SITE;
   // Panel library: built-ins + the project's own types (workspace.panelTypes). A project
@@ -149,12 +187,33 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
     return () => cancelAnimationFrame(frame);
   }, [playing]);
 
+  // ---------------------------------------------------------------- climate
+  // Fetched once per site (cached per session); the analysis and the yield share it.
+  const [climateState, setClimateState] = useState<{ climate: MonthlyClimate; note: string | null } | null>(null);
+  const climateRequest = useRef<Promise<{ climate: MonthlyClimate; note: string | null }> | null>(null);
+  const loadClimate = useCallback(() => {
+    if (climateState && climateMatchesSite(climateState.climate, latitude, longitude)) return Promise.resolve(climateState);
+    const request = siteClimate(latitude, longitude).then(({ climate, note }) => ({ climate, note: note ?? null }));
+    climateRequest.current = request;
+    request.then((state) => {
+      if (climateRequest.current === request) setClimateState(state);
+    });
+    return request;
+  }, [climateState, latitude, longitude]);
+  useEffect(() => {
+    void loadClimate();
+    // Only when the site moves; loadClimate itself changes once the climate arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latitude, longitude]);
+  const climate = climateState && climateMatchesSite(climateState.climate, latitude, longitude) ? climateState.climate : null;
+  const samples = useMemo(() => (climate ? yearSkySamples(climate, { stepMinutes: SUN_STEP_MINUTES }) : null), [climate]);
+  const best = useMemo(() => (climate ? optimalOrientation(yearSkySamples(climate, { stepMinutes: 30 })) : null), [climate]);
+
   // ---------------------------------------------------------------- shading analysis
   const metresPerUnit = metresPerModelUnit(lengthDisplayUnit(workspace));
   const shading = useSolarShading();
+  const buildingShapes = useMemo(() => sceneShapes(shapes), [shapes]);
   const [analysisInputs, setAnalysisInputs] = useState<{ shapes: WorkplaneShape[]; latitude: number; longitude: number; northAngleDeg: number; metresPerUnit: number } | null>(null);
-  const [climateNote, setClimateNote] = useState<string | null>(null);
-  const [climateSource, setClimateSource] = useState<MonthlyClimate["source"] | null>(null);
   const [selectedSurfaceId, setSelectedSurfaceId] = useState<string | null>(null);
   const [showHeatMap, setShowHeatMap] = useState(true);
   const [heatMapPeriod, setHeatMapPeriod] = useState<HeatMapPeriod>("year");
@@ -162,41 +221,31 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
   surfacesRef.current = surfaces;
 
   const analyse = useCallback(async () => {
-    const inputs = { shapes, latitude, longitude, northAngleDeg: site.northAngleDeg, metresPerUnit };
+    const inputs = { shapes: buildingShapes, latitude, longitude, northAngleDeg: site.northAngleDeg, metresPerUnit };
     shading.setLabel("Getting climate data…");
-    const { climate, note } = await siteClimate(latitude, longitude);
+    const { climate: analysisClimate } = await loadClimate();
     const positions = scenePositions(shapes);
     if (positions.length === 0) {
       shading.fail("Nothing to analyse: add or show a model first.");
       return;
     }
     setAnalysisInputs(inputs);
-    setClimateNote(note ?? null);
-    setClimateSource(climate.source);
-    shading.run(positions, climate, { metresPerUnit, northAngleDeg: site.northAngleDeg, cellSizeM: CELL_SIZE_M, maxCellsPerFace: 4000 }, SUN_STEP_MINUTES);
-  }, [shapes, latitude, longitude, site.northAngleDeg, metresPerUnit, shading]);
+    shading.run(positions, analysisClimate, { metresPerUnit, northAngleDeg: site.northAngleDeg, cellSizeM: CELL_SIZE_M, maxCellsPerFace: 4000 }, SUN_STEP_MINUTES);
+  }, [buildingShapes, shapes, latitude, longitude, site.northAngleDeg, metresPerUnit, shading, loadClimate]);
 
   const result = shading.state.status === "done" ? shading.state.result : null;
   useEffect(() => {
     if (!result) return;
-    const next = surfacesFromShading(result, surfacesRef.current, defaultPanelTypeId(panelTypes));
+    const next = surfacesFromShading(result, surfacesRef.current);
     setSurfaces(next);
     setSelectedSurfaceId((current) => (next.some((s) => s.id === current) ? current : next[0]?.id ?? null));
-    // panelTypes only picks a default type for new faces; don't redo the surfaces when it changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
+  const faces = useMemo(() => (result ? analysedFaces(result.faces) : []), [result]);
 
-  // A type can vanish under the surfaces (undo, import, another tab): fall back to the default type.
-  useEffect(() => {
-    setSurfaces((current) => {
-      const repaired = repairPanelTypeRefs(current, panelTypes, defaultPanelTypeId(panelTypes));
-      return repaired.some((surface, index) => surface !== current[index]) ? repaired : current;
-    });
-  }, [panelTypes]);
-
+  // Placed panels don't make the analysis stale: they aren't part of the analysed scene.
   const stale = Boolean(
     analysisInputs &&
-      (analysisInputs.shapes !== shapes ||
+      (!sameItems(analysisInputs.shapes, buildingShapes) ||
         analysisInputs.latitude !== latitude ||
         analysisInputs.longitude !== longitude ||
         analysisInputs.northAngleDeg !== site.northAngleDeg ||
@@ -232,11 +281,137 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
   }, [heatMap, onHeatMapChange]);
   useEffect(() => () => onHeatMapChange(null), [onHeatMapChange]);
 
+  // ---------------------------------------------------------------- placed panels
+  const panelShapes = useMemo(() => shapes.filter((shape) => shape.solarPanel), [shapes]);
+  const panels = useMemo(() => placedPanels(shapes, site.northAngleDeg), [shapes, site.northAngleDeg]);
+  const maxPanelHeight = 1.5 / metresPerUnit;
+  const panelsByFace = useMemo(() => {
+    const byFace: { id: string; rect: PanelRect }[][] = faces.map(() => []);
+    for (const panel of panels) {
+      const index = panelFaceIndex(panel, faces, maxPanelHeight);
+      if (index >= 0) byFace[index].push({ id: panel.id, rect: poseRectOnFrame(faces[index].outline.frame, panel) });
+    }
+    return byFace;
+  }, [panels, faces, maxPanelHeight]);
+
+  const [placing, setPlacing] = useState(false);
+  const [placeTypeId, setPlaceTypeId] = useState(() => defaultPanelTypeId(panelTypes));
+  const [orientation, setOrientation] = useState<PanelOrientation>("portrait");
+  const [setbackM, setSetbackM] = useState(PANEL_LAYOUT_DEFAULTS.setbackM);
+  const [placeNote, setPlaceNote] = useState<string | null>(null);
+  const placeType = findPanelType(panelTypes, placeTypeId) ?? findPanelType(panelTypes, defaultPanelTypeId(panelTypes))!;
+  const spec = useMemo(() => panelSpec(placeType, orientation, metresPerUnit, PANEL_LAYOUT_DEFAULTS.gapM, setbackM), [placeType, orientation, metresPerUnit, setbackM]);
+
+  const addPanels = useCallback(
+    (faceIndex: number, rects: PanelRect[]) => {
+      const face = faces[faceIndex];
+      if (!face || rects.length === 0) return;
+      const added = rects.map((rect) =>
+        panelShape(face.outline.frame, rect, { id: newPanelId(), name: placeType.name, colour: placeType.colour, panelTypeId: placeType.id, metresPerUnit }),
+      );
+      setPlaceNote(null);
+      onShapesEdit((current) => [...current, ...added], `Placed ${added.length} panel${added.length === 1 ? "" : "s"}`);
+    },
+    [faces, placeType, metresPerUnit, onShapesEdit],
+  );
+  const removePanels = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0) return;
+      const gone = new Set(ids);
+      setPlaceNote(null);
+      onShapesEdit((current) => current.filter((shape) => !gone.has(shape.id)), `Removed ${ids.length} panel${ids.length === 1 ? "" : "s"}`);
+    },
+    [onShapesEdit],
+  );
+
+  // The placer reads the latest context through a ref, so its identity never changes.
+  const placerContext = useRef<PlacerContext | null>(null);
+  placerContext.current = faces.length
+    ? {
+        faces,
+        usable: faces.map((_, index) => surfaces[index]?.enabled ?? true),
+        spec,
+        lift: (PANEL_LAYOUT_DEFAULTS.standoffM + PANEL_LAYOUT_DEFAULTS.thicknessM) / metresPerUnit,
+        panelsByFace,
+        onPlace: addPanels,
+        onRemove: removePanels,
+        onNote: setPlaceNote,
+      }
+    : null;
+  const placer = useMemo(() => createPanelPlacer(() => placerContext.current), []);
+  const placeActive = placing && faces.length > 0;
+  useEffect(() => {
+    onPlaceControllerChange(placeActive ? placer : null);
+  }, [placeActive, placer, onPlaceControllerChange]);
+  useEffect(() => () => onPlaceControllerChange(null), [onPlaceControllerChange]);
+  useEffect(() => {
+    if (!placeActive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPlacing(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [placeActive]);
+
+  // Editing a panel type resizes and recolours every panel of that type.
+  const shapesRef = useRef(shapes);
+  shapesRef.current = shapes;
+  const syncedLibrary = useRef({ panelTypes, metresPerUnit });
+  useEffect(() => {
+    if (syncedLibrary.current.panelTypes === panelTypes && syncedLibrary.current.metresPerUnit === metresPerUnit) return;
+    syncedLibrary.current = { panelTypes, metresPerUnit };
+    const needsSync = shapesRef.current.some((shape) => {
+      const type = shape.solarPanel && findPanelType(panelTypes, shape.solarPanel.panelTypeId);
+      return type ? syncPanelShape(shape, type, metresPerUnit) !== shape : false;
+    });
+    if (!needsSync) return;
+    onShapesEdit(
+      (current) =>
+        current.map((shape) => {
+          const type = shape.solarPanel && findPanelType(panelTypes, shape.solarPanel.panelTypeId);
+          return type ? syncPanelShape(shape, type, metresPerUnit) : shape;
+        }),
+      "Updated panels to their panel type",
+    );
+  }, [panelTypes, metresPerUnit, onShapesEdit]);
+
+  // Switch some panels to another type (when deleting a type that's in use).
+  const retypePanels = useCallback(
+    (items: { id: string; panelTypeId: string }[]) => {
+      const next = new Map(items.map((item) => [item.id, item.panelTypeId]));
+      onShapesEdit(
+        (current) =>
+          current.map((shape) => {
+            const typeId = next.get(shape.id);
+            const type = typeId && shape.solarPanel?.panelTypeId !== typeId ? findPanelType(panelTypes, typeId) : undefined;
+            return type ? syncPanelShape(shape, type, metresPerUnit) : shape;
+          }),
+        "Switched panels to another type",
+      );
+    },
+    [onShapesEdit, panelTypes, metresPerUnit],
+  );
+
+  const fillFace = (faceIndex: number) => {
+    const face = faces[faceIndex];
+    if (!face) return;
+    const rects = fillRegion(face.outline, spec, panelsByFace[faceIndex]?.map((panel) => panel.rect) ?? []);
+    if (rects.length) addPanels(faceIndex, rects);
+    else setPlaceNote(`No room for another ${placeType.name} on ${surfaces[faceIndex]?.name ?? "this face"}.`);
+  };
+
+  // ---------------------------------------------------------------- yield
+  const yieldResult = useMemo(
+    () => (samples ? arrayYield(panels, panelTypes, samples, faces, { metresPerUnit, maxHeightM: 1.5 }) : null),
+    [samples, panels, panelTypes, faces, metresPerUnit],
+  );
+  const faceNames = useMemo(() => surfaces.map((surface) => surface.name), [surfaces]);
+
   const analysis: SolarAnalysisView = {
     state: shading.state,
     stale,
-    climateSource,
-    climateNote,
+    climateSource: climate?.source ?? null,
+    climateNote: climateState?.note ?? null,
     showHeatMap,
     heatMapPeriod,
     range: heatValues?.range ?? null,
@@ -245,9 +420,40 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
     onHeatMapPeriodChange: setHeatMapPeriod,
   };
 
-  const kWp = mockSystemKwp(surfaces.filter((s) => s.enabled), panelTypes);
-  const monthlyKwh = useMemo(() => MOCK_MONTHLY_KWH.map((kwh) => (BASE_KWP > 0 ? (kwh * kWp) / BASE_KWP : 0)), [kWp]);
-  const summary = mockYieldSummary(monthlyKwh, kWp);
+  const placement: SolarPlacementView = {
+    placing: placeActive,
+    canPlace: faces.length > 0,
+    onPlacingChange: (next) => {
+      setPlacing(next);
+      setPlaceNote(null);
+    },
+    panelTypeId: placeType.id,
+    onPanelTypeIdChange: setPlaceTypeId,
+    orientation,
+    onOrientationChange: setOrientation,
+    setbackM,
+    onSetbackChange: (value) => setSetbackM(Math.max(0, Math.min(2, value))),
+    note: placeNote,
+    panelCountByFace: panelsByFace.map((list) => list.length),
+    overlappingFaces: panelsByFace.flatMap((list, index) =>
+      list.some((a, i) => list.some((b, j) => j > i && rectsOverlap(a.rect, b.rect))) ? [surfaces[index]?.name ?? `Face ${index + 1}`] : [],
+    ),
+    totalPanels: panelShapes.length,
+    onFillFace: fillFace,
+    onClearFace: (faceIndex) => removePanels((panelsByFace[faceIndex] ?? []).map((panel) => panel.id)),
+    onClearAll: () => removePanels(panelShapes.map((shape) => shape.id)),
+  };
+
+  const yieldView: SolarYieldView = {
+    result: yieldResult,
+    best,
+    faceNames,
+    loading: !samples,
+    analysed: Boolean(result),
+    onExportCsv: () => yieldResult && downloadCsv(arrayYieldCsv(yieldResult, faceNames, panelTypes), "solar-yield.csv"),
+  };
+
+  const panelItems = useMemo(() => panelShapes.map((shape) => ({ id: shape.id, panelTypeId: shape.solarPanel!.panelTypeId })), [panelShapes]);
 
   return (
     <div className="solar-mode">
@@ -269,15 +475,14 @@ export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange,
         scaleLabel={workspace.scale}
         unitsLabel={workspace.units}
         panelTypes={panelTypes}
+        panelItems={panelItems}
+        onRetypePanels={retypePanels}
         surfaces={surfaces}
         selectedSurfaceId={selectedSurfaceId}
         onSelectSurface={setSelectedSurfaceId}
         analysis={analysis}
-        monthlyKwh={monthlyKwh}
-        kWp={kWp}
-        annualKwh={summary.annualKwh}
-        specificYield={summary.specificYield}
-        shadingLossPct={summary.shadingLossPct}
+        placement={placement}
+        yieldView={yieldView}
         month={month}
         onMonthChange={setMonth}
         onSiteChange={(patch) => onSiteChange(patchSolarSite(site, patch))}

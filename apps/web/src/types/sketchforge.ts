@@ -288,4 +288,6 @@ export type WorkplaneShape = {
   groupOperation?: "group" | "intersection";
   locked?: boolean;
   hidden?: boolean;
+  /** SOLAR: marks a box as a placed solar panel; size and colour follow the panel type. */
+  solarPanel?: { panelTypeId: string };
 };

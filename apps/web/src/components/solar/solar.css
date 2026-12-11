@@ -260,6 +260,7 @@
 .solar-library-actions button,
 .solar-library-footer button,
 .solar-surfaces-footer button,
+.solar-surface-panels button,
 .solar-delete-confirm button,
 .solar-wide-button,
 .solar-step-button {
@@ -860,4 +861,70 @@
 .sketchforge-editor:has(.solar-mode) .editor-toast {
   bottom: calc(var(--solar-timebar-height, 92px) + 24px);
   left: 210px;
+}
+
+/* Phase 5: Place Panels mode, per-face panel tools and the yield table */
+.solar-placement {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.solar-placement .solar-wide-button {
+  justify-content: center;
+}
+
+.solar-placement .solar-form.compact {
+  margin-top: 0;
+}
+
+.solar-placement.active .solar-form.compact {
+  outline: 1px solid var(--primary);
+}
+
+.solar-form-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.solar-form-row > span:first-child {
+  color: var(--muted-strong);
+}
+
+.solar-form.compact .solar-form-row select,
+.solar-form.compact label select {
+  min-width: 0;
+}
+
+.solar-form.compact label:has(select) {
+  grid-template-columns: 96px 1fr;
+}
+
+.solar-panel-count {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.solar-surface-panels button:disabled,
+.solar-surfaces-footer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.solar-surface-panels button:not(:disabled):hover,
+.solar-surfaces-footer button:not(:disabled):hover {
+  background: var(--tile-hover);
+  border-color: var(--primary);
+}
+
+.solar-yield-table td span {
+  display: block;
+  color: var(--muted-strong);
+  font-size: 10px;
+}
+
+.solar-yield .solar-wide-button {
+  justify-content: center;
 }

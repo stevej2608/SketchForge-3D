@@ -1,9 +1,8 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Copy, Lock, Pencil, ScanSearch, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Download, Grid3x3, Lock, MousePointerClick, Pencil, ScanSearch, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { heatColourCss, heatGradientCss } from "@/lib/solar/heatMap";
-import { mockYieldCsv } from "@/lib/solar/mockData";
 import {
   MAX_PANEL_TYPE_NAME_LENGTH,
   PANEL_TYPE_LIMITS,
@@ -16,6 +15,8 @@ import {
   type PanelType,
 } from "@/lib/solar/panelTypes";
 import { compassPoint, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
+import type { PanelOrientation } from "@/lib/solar/panelLayout";
+import { groupLabel, type ArrayYield, type BestOrientation } from "@/lib/solar/panelYield";
 import type { MonthlyClimate } from "@/lib/solar/climate";
 import type { HeatMapPeriod } from "./SolarMode";
 import type { SolarShadingState } from "./useSolarShading";
@@ -37,20 +38,55 @@ export type SolarAnalysisView = {
   onHeatMapPeriodChange: (period: HeatMapPeriod) => void;
 };
 
+/** Place Panels mode and the per-face panel tools, owned by SolarMode. */
+export type SolarPlacementView = {
+  placing: boolean;
+  /** False until the roof has been analysed. */
+  canPlace: boolean;
+  onPlacingChange: (placing: boolean) => void;
+  panelTypeId: string;
+  onPanelTypeIdChange: (id: string) => void;
+  orientation: PanelOrientation;
+  onOrientationChange: (orientation: PanelOrientation) => void;
+  setbackM: number;
+  onSetbackChange: (metres: number) => void;
+  note: string | null;
+  /** Panels on each analysed face, by face index (= surface index). */
+  panelCountByFace: number[];
+  /** Names of faces where placed panels overlap (e.g. after a panel type got bigger). */
+  overlappingFaces: string[];
+  totalPanels: number;
+  onFillFace: (faceIndex: number) => void;
+  onClearFace: (faceIndex: number) => void;
+  onClearAll: () => void;
+};
+
+/** Yield of the placed panels, owned by SolarMode. */
+export type SolarYieldView = {
+  result: ArrayYield | null;
+  best: BestOrientation | null;
+  /** Surface names by face index. */
+  faceNames: string[];
+  /** Climate still loading. */
+  loading: boolean;
+  analysed: boolean;
+  onExportCsv: () => void;
+};
+
 type SolarSidebarProps = {
   site: SolarSite;
   scaleLabel: string;
   unitsLabel: string;
   panelTypes: PanelType[];
+  /** Placed panels, for "in use" counts and switching type on delete. */
+  panelItems: { id: string; panelTypeId: string }[];
+  onRetypePanels: (items: { id: string; panelTypeId: string }[]) => void;
   surfaces: SolarSurface[];
   selectedSurfaceId: string | null;
   onSelectSurface: (id: string | null) => void;
   analysis: SolarAnalysisView;
-  monthlyKwh: number[];
-  kWp: number;
-  annualKwh: number;
-  specificYield: number;
-  shadingLossPct: number;
+  placement: SolarPlacementView;
+  yieldView: SolarYieldView;
   month: number;
   onMonthChange: (month: number) => void;
   onSiteChange: (patch: Partial<SolarSite>) => void;
@@ -87,7 +123,7 @@ export function SolarSidebar(props: SolarSidebarProps) {
       <header className="solar-sidebar-header">
         <div>
           <strong>Solar planner</strong>
-          <span>Real sun and roof shading · panel yield is a placeholder</span>
+          <span>Sun, roof shading, panels and yield</span>
         </div>
         <button type="button" aria-label="Close solar mode" title="Close solar mode" onClick={props.onClose}>
           <X size={16} />
@@ -100,10 +136,10 @@ export function SolarSidebar(props: SolarSidebarProps) {
         <Section id="library" title="Panel library" open={open.library} onToggle={toggle} badge={String(panelTypes.length)}>
           <PanelLibrary
             panelTypes={panelTypes}
-            surfaces={surfaces}
+            panels={props.panelItems}
             savedDefaultsCount={props.savedDefaultsCount}
             onPanelTypesChange={props.onPanelTypesChange}
-            onSurfacesChange={props.onSurfacesChange}
+            onRetypePanels={props.onRetypePanels}
             onSaveDefaults={props.onSaveDefaults}
           />
         </Section>
@@ -114,13 +150,14 @@ export function SolarSidebar(props: SolarSidebarProps) {
             selectedId={props.selectedSurfaceId}
             month={month}
             analysis={props.analysis}
+            placement={props.placement}
             onSelect={props.onSelectSurface}
             onMonthChange={props.onMonthChange}
             onSurfacesChange={props.onSurfacesChange}
           />
         </Section>
-        <Section id="yield" title="Yield" open={open.yield} onToggle={toggle}>
-          <YieldSection {...props} month={month} />
+        <Section id="yield" title="Yield" open={open.yield} onToggle={toggle} badge={props.yieldView.result?.panelCount ? `${props.yieldView.result.kWp.toFixed(2)} kWp` : undefined}>
+          <YieldSection view={props.yieldView} panelTypes={panelTypes} month={month} onMonthChange={props.onMonthChange} />
         </Section>
       </div>
     </aside>
@@ -175,21 +212,20 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Sol
 
 type PanelLibraryProps = {
   panelTypes: PanelType[];
-  surfaces: SolarSurface[];
+  panels: { id: string; panelTypeId: string }[];
   savedDefaultsCount: number;
   onPanelTypesChange: (types: PanelType[]) => void;
-  onSurfacesChange: (surfaces: SolarSurface[]) => void;
+  onRetypePanels: (items: { id: string; panelTypeId: string }[]) => void;
   onSaveDefaults: () => void;
 };
 
-function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesChange, onSurfacesChange, onSaveDefaults }: PanelLibraryProps) {
+function PanelLibrary({ panelTypes, panels, savedDefaultsCount, onPanelTypesChange, onRetypePanels, onSaveDefaults }: PanelLibraryProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [switchToId, setSwitchToId] = useState<string>("");
 
-  const usage = useMemo(() => panelTypeUsage(surfaces), [surfaces]);
-  const withPanels = useMemo(() => panelTypeUsage(surfaces.filter((surface) => surface.panelCount > 0)), [surfaces]);
+  const usage = useMemo(() => panelTypeUsage(panels), [panels]);
   const projectCount = panelTypes.filter((type) => !type.builtIn).length;
 
   const clone = (type: PanelType) => {
@@ -200,7 +236,7 @@ function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesCh
   };
 
   const remove = (id: string) => {
-    const result = deletePanelType(panelTypes, surfaces, id);
+    const result = deletePanelType(panelTypes, panels, id);
     if (result.ok) {
       onPanelTypesChange(result.library);
       if (editingId === id) setEditingId(null);
@@ -212,9 +248,9 @@ function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesCh
 
   const confirmSwitchAndDelete = () => {
     if (!deletingId || !switchToId) return;
-    const result = deletePanelType(panelTypes, surfaces, deletingId, switchToId);
+    const result = deletePanelType(panelTypes, panels, deletingId, switchToId);
     if (!result.ok) return;
-    onSurfacesChange(result.items);
+    onRetypePanels(result.items);
     onPanelTypesChange(result.library);
     setDeletingId(null);
   };
@@ -252,7 +288,7 @@ function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesCh
                 )}
                 <span>
                   {type.wattsPeak} W · {(type.efficiency * 100).toFixed(1)} % · {type.width.toFixed(2)}×{type.height.toFixed(2)} m
-                  {withPanels.get(type.id) ? ` · used ×${withPanels.get(type.id)}` : ""}
+                  {used ? ` · ${used} placed` : ""}
                 </span>
               </div>
               {type.builtIn ? <Lock size={13} className="solar-lock" aria-label="Built-in, read-only" /> : null}
@@ -278,7 +314,7 @@ function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesCh
                 disabled={type.builtIn}
                 aria-label={`Delete ${type.name}`}
                 onClick={() => remove(type.id)}
-                title={type.builtIn ? "Built-in types can't be deleted" : used ? `Delete (used by ${used} face${used === 1 ? "" : "s"})` : "Delete"}
+                title={type.builtIn ? "Built-in types can't be deleted" : used ? `Delete (used by ${used} panel${used === 1 ? "" : "s"})` : "Delete"}
               >
                 <Trash2 size={13} />
               </button>
@@ -286,7 +322,7 @@ function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesCh
             {deletingId === type.id ? (
               <div className="solar-delete-confirm">
                 <span>
-                  Used by {used} face{used === 1 ? "" : "s"}. Switch {used === 1 ? "it" : "them"} to:
+                  Used by {used} panel{used === 1 ? "" : "s"}. Switch {used === 1 ? "it" : "them"} to:
                 </span>
                 <select value={switchToId} onChange={(event) => setSwitchToId(event.target.value)} aria-label="Replacement panel type">
                   {panelTypes
@@ -451,6 +487,7 @@ function SurfaceList({
   selectedId,
   month,
   analysis,
+  placement,
   onSelect,
   onMonthChange,
   onSurfacesChange,
@@ -460,6 +497,7 @@ function SurfaceList({
   selectedId: string | null;
   month: number;
   analysis: SolarAnalysisView;
+  placement: SolarPlacementView;
   onSelect: (id: string | null) => void;
   onMonthChange: (month: number) => void;
   onSurfacesChange: (surfaces: SolarSurface[]) => void;
@@ -481,13 +519,13 @@ function SurfaceList({
   return (
     <div className="solar-surfaces-wrap">
       <AnalysisPanel analysis={analysis} month={month} surfaceCount={surfaces.length} />
+      {surfaces.length ? <PlacementPanel placement={placement} panelTypes={panelTypes} /> : null}
       {surfaces.length === 0 ? (
         <p className="solar-hint">Analyse the roof to find its faces, shade them with the model and the sun, and see each face's monthly kWh/m².</p>
       ) : (
         <ul className="solar-surfaces">
-          {surfaces.map((surface) => {
-            const type = panelTypes.find((candidate) => candidate.id === surface.panelTypeId);
-            const capacity = type ? Math.floor((surface.areaM2 * 0.8) / (type.width * type.height)) : 0;
+          {surfaces.map((surface, faceIndex) => {
+            const panelCount = placement.panelCountByFace[faceIndex] ?? 0;
             const heat = annualMax > annualMin ? (surface.irradiationKwhM2 - annualMin) / (annualMax - annualMin) : 1;
             const selected = selectedId === surface.id;
             return (
@@ -510,6 +548,7 @@ function SurfaceList({
                       <span>
                         {surface.irradiationKwhM2} kWh/m²/yr · shading {surface.shadingLossPct.toFixed(1)} %
                       </span>
+                      {panelCount ? <span className="solar-panel-count">{panelCount} panel{panelCount === 1 ? "" : "s"}</span> : null}
                     </span>
                   </button>
                 </div>
@@ -518,24 +557,12 @@ function SurfaceList({
                     <MonthlyIrradiation surface={surface} month={month} onMonthChange={onMonthChange} />
                     {surface.enabled ? (
                       <div className="solar-surface-panels">
-                        <select aria-label="Panel type" value={surface.panelTypeId} onChange={(event) => update(surface.id, { panelTypeId: event.target.value })}>
-                          {panelTypes.map((candidate) => (
-                            <option key={candidate.id} value={candidate.id}>
-                              {candidate.name}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="solar-stepper">
-                          <button type="button" aria-label="Fewer panels" disabled={surface.panelCount <= 0} onClick={() => update(surface.id, { panelCount: surface.panelCount - 1 })}>
-                            −
-                          </button>
-                          <span>
-                            {surface.panelCount} / {capacity}
-                          </span>
-                          <button type="button" aria-label="More panels" disabled={surface.panelCount >= capacity} onClick={() => update(surface.id, { panelCount: surface.panelCount + 1 })}>
-                            +
-                          </button>
-                        </div>
+                        <button type="button" onClick={() => placement.onFillFace(faceIndex)} title="Fill this face with the panel type, orientation and setback above">
+                          <Grid3x3 size={13} /> Fill face
+                        </button>
+                        <button type="button" disabled={panelCount === 0} onClick={() => placement.onClearFace(faceIndex)} title="Remove the panels on this face">
+                          <Trash2 size={13} /> Clear {panelCount || ""}
+                        </button>
                       </div>
                     ) : null}
                   </div>
@@ -544,8 +571,8 @@ function SurfaceList({
             );
           })}
           <li className="solar-surfaces-footer">
-            <button type="button" disabled title="Comes with phase 5">
-              Place panels…
+            <button type="button" disabled={placement.totalPanels === 0} onClick={placement.onClearAll} title="Remove every placed panel">
+              Clear all panels
             </button>
             <button type="button" onClick={exportCsv} title="Monthly kWh/m² per roof face">
               Export kWh/m² CSV
@@ -620,51 +647,128 @@ function MonthlyIrradiation({ surface, month, onMonthChange }: { surface: SolarS
   );
 }
 
-function YieldSection({ monthlyKwh, kWp, annualKwh, specificYield, shadingLossPct, month, onMonthChange }: SolarSidebarProps) {
-  const max = Math.max(1, ...monthlyKwh);
+function PlacementPanel({ placement, panelTypes }: { placement: SolarPlacementView; panelTypes: PanelType[] }) {
+  const [setbackDraft, setSetbackDraft] = useState(String(placement.setbackM));
+  useEffect(() => setSetbackDraft(String(placement.setbackM)), [placement.setbackM]);
+  return (
+    <div className={`solar-placement ${placement.placing ? "active" : ""}`}>
+      <button
+        type="button"
+        className={`solar-wide-button ${placement.placing ? "primary" : ""}`}
+        aria-pressed={placement.placing}
+        disabled={!placement.canPlace}
+        onClick={() => placement.onPlacingChange(!placement.placing)}
+      >
+        <MousePointerClick size={14} /> {placement.placing ? "Placing panels: Esc to stop" : "Place panels"}
+      </button>
+      {placement.placing ? (
+        <p className="solar-hint">Click a roof face to add a panel, drag across it to fill an area, click a panel to remove it. Drag off the roof to orbit.</p>
+      ) : null}
+      <div className="solar-form compact">
+        <label>
+          <span>Panel type</span>
+          <select value={placement.panelTypeId} onChange={(event) => placement.onPanelTypeIdChange(event.target.value)}>
+            {panelTypes.map((type) => (
+              <option key={type.id} value={type.id}>
+                {type.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="solar-form-row">
+          <span>Orientation</span>
+          <div className="solar-segmented" role="group" aria-label="Panel orientation">
+            {(["portrait", "landscape"] as const).map((value) => (
+              <button key={value} type="button" className={placement.orientation === value ? "active" : ""} onClick={() => placement.onOrientationChange(value)}>
+                {value === "portrait" ? "Portrait" : "Landscape"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label>
+          <span>Edge setback (m)</span>
+          <input
+            type="number"
+            min={0}
+            max={2}
+            step={0.05}
+            value={setbackDraft}
+            onChange={(event) => setSetbackDraft(event.target.value)}
+            onBlur={() => (Number.isFinite(Number(setbackDraft)) && setbackDraft.trim() !== "" ? placement.onSetbackChange(Number(setbackDraft)) : setSetbackDraft(String(placement.setbackM)))}
+            onKeyDown={(event) => event.key === "Enter" && (event.target as HTMLInputElement).blur()}
+          />
+        </label>
+      </div>
+      {placement.note ? <p className="solar-hint solar-warning">{placement.note}</p> : null}
+      {placement.overlappingFaces.length ? (
+        <p className="solar-hint solar-warning">
+          Panels overlap on {placement.overlappingFaces.join(", ")}. Clear the face and fill it again, or move them apart.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function YieldSection({ view, panelTypes, month, onMonthChange }: { view: SolarYieldView; panelTypes: PanelType[]; month: number; onMonthChange: (month: number) => void }) {
+  const { result, best } = view;
+  if (view.loading) return <p className="solar-hint">Getting climate data…</p>;
+  const bestLine = best ? (
+    <p className="solar-hint">
+      Best here: {Math.round(best.tiltDeg)}° tilt facing {compassPoint(best.azimuthDeg)} ({Math.round(best.azimuthDeg)}°), {Math.round(best.specificYield)} kWh/kWp unshaded.
+      {result && result.panelCount ? ` Your panels make ${Math.round((result.specificYield / best.specificYield) * 100)} % of that.` : ""}
+    </p>
+  ) : null;
+  if (!result || result.panelCount === 0) {
+    return (
+      <div className="solar-yield">
+        <p className="solar-hint">
+          {view.analysed ? "Place panels on the roof (Roof & panels) to see their yield." : "Analyse the roof, then place panels on it to see their yield."}
+          {result?.unknownTypeCount ? ` ${result.unknownTypeCount} panel${result.unknownTypeCount === 1 ? " has" : "s have"} a panel type that is no longer in the library.` : ""}
+        </p>
+        {bestLine}
+      </div>
+    );
+  }
+
+  const max = Math.max(1, ...result.unshadedMonthlyKwh, ...result.monthlyKwh);
   const chartHeight = 96;
   const barWidth = 18;
   const gap = 4;
-  const width = monthlyKwh.length * (barWidth + gap);
-
-  const exportCsv = () => {
-    const blob = new Blob([mockYieldCsv(monthlyKwh)], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "solar-yield-mock.csv";
-    link.click();
-    URL.revokeObjectURL(url);
-  };
+  const width = 12 * (barWidth + gap);
+  const typeNames = (group: ArrayYield["groups"][number]) =>
+    [...group.types.entries()].map(([id, count]) => `${count}× ${panelTypes.find((type) => type.id === id)?.name ?? id}`).join(", ");
 
   return (
     <div className="solar-yield">
       <div className="solar-stats">
         <div>
-          <strong>{Math.round(annualKwh).toLocaleString()}</strong>
+          <strong>{Math.round(result.annualKwh).toLocaleString()}</strong>
           <span>kWh / year</span>
         </div>
         <div>
-          <strong>{kWp.toFixed(2)}</strong>
-          <span>kWp</span>
+          <strong>{result.kWp.toFixed(2)}</strong>
+          <span>kWp · {result.panelCount} panels</span>
         </div>
         <div>
-          <strong>{Math.round(specificYield)}</strong>
+          <strong>{Math.round(result.specificYield)}</strong>
           <span>kWh / kWp</span>
         </div>
         <div>
-          <strong>{shadingLossPct.toFixed(1)} %</strong>
+          <strong>{result.shadingLossPct.toFixed(1)} %</strong>
           <span>shading loss</span>
         </div>
       </div>
       <svg className="solar-chart" viewBox={`0 0 ${width} ${chartHeight + 16}`} role="img" aria-label="Monthly yield, kWh">
-        {monthlyKwh.map((kwh, index) => {
+        {result.monthlyKwh.map((kwh, index) => {
+          const x = index * (barWidth + gap) + gap / 2;
           const h = (kwh / max) * chartHeight;
+          const hOpen = (result.unshadedMonthlyKwh[index] / max) * chartHeight;
           return (
             <g key={index} className={`solar-bar ${index === month ? "active" : ""}`} onClick={() => onMonthChange(index)}>
-              <title>{`${MONTH_NAMES[index]}: ${Math.round(kwh)} kWh`}</title>
-              <rect x={index * (barWidth + gap) + gap / 2} y={chartHeight - h} width={barWidth} height={Math.max(1, h)} rx={2} />
-              <text x={index * (barWidth + gap) + gap / 2 + barWidth / 2} y={chartHeight + 12} textAnchor="middle">
+              <title>{`${MONTH_NAMES[index]}: ${Math.round(kwh)} kWh (${Math.round(result.unshadedMonthlyKwh[index])} unshaded)`}</title>
+              <rect className="solar-bar-ghost" x={x} y={chartHeight - hOpen} width={barWidth} height={Math.max(1, hOpen)} rx={2} />
+              <rect x={x} y={chartHeight - h} width={barWidth} height={Math.max(1, h)} rx={2} />
+              <text x={x + barWidth / 2} y={chartHeight + 12} textAnchor="middle">
                 {MONTH_NAMES[index][0]}
               </text>
             </g>
@@ -672,10 +776,49 @@ function YieldSection({ monthlyKwh, kWp, annualKwh, specificYield, shadingLossPc
         })}
       </svg>
       <p className="solar-hint">
-        {MONTH_NAMES[month]}: {Math.round(monthlyKwh[month])} kWh. Click a bar to jump to that month.
+        {MONTH_NAMES[month]}: {Math.round(result.monthlyKwh[month])} kWh. Light bars: the same panels with nothing in the way. Click a bar to jump to that month.
       </p>
-      <button type="button" className="solar-wide-button" onClick={exportCsv}>
-        Export CSV
+      <table className="solar-table solar-yield-table">
+        <thead>
+          <tr>
+            <th>Array</th>
+            <th>kWp</th>
+            <th>kWh/yr</th>
+            <th>kWh/kWp</th>
+            <th>Shading</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.groups.map((group) => (
+            <tr key={group.key} title={typeNames(group)}>
+              <td>
+                {groupLabel(group, view.faceNames)}
+                <span>{typeNames(group)}</span>
+              </td>
+              <td>{group.kWp.toFixed(2)}</td>
+              <td>{Math.round(group.annualKwh)}</td>
+              <td>{Math.round(group.specificYield)}</td>
+              <td>{group.shadingLossPct.toFixed(1)} %</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {bestLine}
+      {result.unmatchedCount ? (
+        <p className="solar-hint solar-warning">
+          {view.analysed
+            ? `${result.unmatchedCount} panel${result.unmatchedCount === 1 ? " is" : "s are"} not on an analysed roof face, so ${result.unmatchedCount === 1 ? "it counts" : "they count"} as unshaded. Re-analyse after moving panels or the model.`
+            : "The roof isn't analysed yet, so panels count as unshaded. Analyse the roof (Roof & panels) to include shading."}
+        </p>
+      ) : null}
+      {result.unknownTypeCount ? (
+        <p className="solar-hint solar-warning">
+          {result.unknownTypeCount} panel{result.unknownTypeCount === 1 ? " has" : "s have"} a panel type that is no longer in the library and {result.unknownTypeCount === 1 ? "is" : "are"} left out.
+        </p>
+      ) : null}
+      <p className="solar-hint">AC energy after 14 % system losses, with each panel&apos;s temperature coefficient. Shading is the roof analysis under each panel.</p>
+      <button type="button" className="solar-wide-button" onClick={view.onExportCsv}>
+        <Download size={14} /> Export yield CSV
       </button>
     </div>
   );

@@ -1,11 +1,19 @@
-// Roof surfaces for the solar sidebar, built from a shading analysis.
-// Phase 5 adds real panel layouts; for now a surface carries a panel type and count.
+// Roof surfaces for the solar sidebar, built from a shading analysis. Panels on a
+// surface are placed `solarPanel` shapes (see `panelLayout.ts` / `panelYield.ts`).
 
-import type { MockSurface } from "./mockData";
 import type { ShadingResult } from "./shading";
 import { MONTH_NAMES } from "./sunView";
 
-export type SolarSurface = MockSurface & {
+export type SolarSurface = {
+  id: string;
+  name: string;
+  tiltDeg: number;
+  /** Clockwise from true north. */
+  azimuthDeg: number;
+  areaM2: number;
+  /** kWh/m² per year reaching the face (average over its cells). */
+  irradiationKwhM2: number;
+  shadingLossPct: number;
   /** `PlanarFace.id` in the analysis this came from. */
   faceId: number;
   /** Marked as a place for panels. */
@@ -29,10 +37,10 @@ export function surfaceName(index: number, tiltDeg: number, azimuthDeg: number) 
 
 /**
  * One surface per analysed face. A face that matches a previous surface (same tilt,
- * azimuth and about the same area) keeps its panel type, count and enabled flag, so
- * re-running the analysis after a small edit doesn't throw choices away.
+ * azimuth and about the same area) keeps its enabled flag, so re-running the analysis
+ * after a small edit doesn't throw choices away.
  */
-export function surfacesFromShading(result: ShadingResult, previous: SolarSurface[], defaultPanelTypeId: string): SolarSurface[] {
+export function surfacesFromShading(result: ShadingResult, previous: SolarSurface[]): SolarSurface[] {
   const unused = previous.slice();
   return result.faces.map((shading, index) => {
     const { face } = shading;
@@ -49,8 +57,6 @@ export function surfacesFromShading(result: ShadingResult, previous: SolarSurfac
       tiltDeg: round1(face.tiltDeg),
       azimuthDeg: Math.round(face.azimuthDeg),
       areaM2: round1(face.areaM2),
-      panelTypeId: match?.panelTypeId ?? defaultPanelTypeId,
-      panelCount: match?.panelCount ?? 0,
       enabled: match?.enabled ?? true,
       irradiationKwhM2: Math.round(shading.annualKwhM2),
       shadingLossPct: shading.shadingLossPct,

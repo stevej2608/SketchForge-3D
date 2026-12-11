@@ -124,6 +124,7 @@ export function sceneShape(shape: Partial<WorkplaneShape> & Pick<WorkplaneShape,
     groupOperation: shape.groupOperation,
     locked: shape.locked ?? false,
     hidden: shape.hidden ?? false,
+    solarPanel: shape.solarPanel,
   });
 }
 

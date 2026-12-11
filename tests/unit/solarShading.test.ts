@@ -264,31 +264,28 @@ describe("surfacesFromShading", () => {
   const result = analyseRoofShading(gableRoof(0, 10, 0, 8, 3, 2.8), london, { cellSizeM: 1 });
 
   it("names faces and carries the monthly figures", () => {
-    const surfaces = surfacesFromShading(result, [], "panel-a");
+    const surfaces = surfacesFromShading(result, []);
     expect(surfaces).toHaveLength(2);
     for (const s of surfaces) {
       expect(s.name).toMatch(/^Roof \d, [NS] 35°$/);
       expect(s.monthlyKwhM2).toHaveLength(12);
       expect(s.enabled).toBe(true);
-      expect(s.panelTypeId).toBe("panel-a");
       expect(s.irradiationKwhM2).toBe(Math.round(s.monthlyKwhM2.reduce((a, b) => a + b, 0)));
     }
     expect(surfaceName(0, 1, 180)).toBe("Flat roof 1");
   });
 
-  it("keeps panel choices for matching faces on a re-run", () => {
-    const first = surfacesFromShading(result, [], "panel-a");
+  it("keeps the enabled flag for matching faces on a re-run", () => {
+    const first = surfacesFromShading(result, []);
     const south = first.find((s) => s.azimuthDeg === 180)!;
-    const edited = first.map((s) => (s === south ? { ...s, panelTypeId: "panel-b", panelCount: 6, enabled: true } : { ...s, enabled: false }));
-    const again = surfacesFromShading(result, edited, "panel-a");
-    const southAgain = again.find((s) => s.azimuthDeg === 180)!;
-    expect(southAgain.panelTypeId).toBe("panel-b");
-    expect(southAgain.panelCount).toBe(6);
+    const edited = first.map((s) => (s === south ? s : { ...s, enabled: false }));
+    const again = surfacesFromShading(result, edited);
+    expect(again.find((s) => s.azimuthDeg === 180)!.enabled).toBe(true);
     expect(again.find((s) => s.azimuthDeg !== 180)!.enabled).toBe(false);
   });
 
   it("exports monthly kWh/m² as CSV", () => {
-    const csv = surfaceIrradiationCsv(surfacesFromShading(result, [], "x"));
+    const csv = surfaceIrradiationCsv(surfacesFromShading(result, []));
     const lines = csv.split("\n");
     expect(lines).toHaveLength(3);
     expect(lines[0].split(",")).toHaveLength(4 + 12 + 2);
