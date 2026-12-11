@@ -86,8 +86,11 @@ function faceMesh(face: SolarHeatMapFace, lift: number) {
   const material = new THREE.MeshBasicMaterial({
     map: texture,
     side: THREE.FrontSide,
+    // No slope factor: it grows with distance and, zoomed out, pulled the overlay in front
+    // of the panels sitting 80 mm above it. The lift plus the viewport's distance-scaled
+    // near plane keep it clear of the roof.
     polygonOffset: true,
-    polygonOffsetFactor: -2,
+    polygonOffsetFactor: 0,
     polygonOffsetUnits: -2,
     // The roof under it already wrote depth. Not writing it here keeps the offset
     // (large at grazing angles) from hiding the selected face's outline.

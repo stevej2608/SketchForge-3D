@@ -5619,6 +5619,21 @@ function constrainCamera(state: ThreeState, workspace: WorkspaceSettings) {
     state.camera.position.add(targetShift);
     state.camera.updateProjectionMatrix();
   }
+  fitCameraNearPlane(state.camera, state.camera.position.distanceTo(target));
+}
+
+// SOLAR: a fixed 0.1 near plane with a 6000 far plane leaves too little depth precision when
+// zoomed out, so thin things just above a surface (solar panels 80 mm off a roof at 1:100)
+// lose the depth test and vanish. Push the near plane out with the orbit distance.
+const CAMERA_NEAR_MIN = 0.1;
+const CAMERA_NEAR_PER_DISTANCE = 0.01;
+
+function fitCameraNearPlane(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera, distance: number) {
+  if (!(camera instanceof THREE.PerspectiveCamera)) return;
+  const near = Math.max(CAMERA_NEAR_MIN, distance * CAMERA_NEAR_PER_DISTANCE);
+  if (Math.abs(near - camera.near) / camera.near < 0.05) return;
+  camera.near = near;
+  camera.updateProjectionMatrix();
 }
 
 function syncViewCube(state: ThreeState, cube: HTMLDivElement | null) {
