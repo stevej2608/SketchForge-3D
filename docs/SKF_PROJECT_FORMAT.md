@@ -50,6 +50,18 @@ project.skf
 
 The block is omitted when no site is set, so projects without one are unchanged and older readers ignore it. It does not change the format version.
 
+### Optional solar panel types (`editor.workspace.panelTypes`)
+
+`editor.workspace` may also carry the project's own panel types for the solar planner. Built-in starter types are never stored.
+
+```json
+"panelTypes": [{ "id": "user-mxismy7v", "name": "435 W (installer's quote)", "wattsPeak": 435, "efficiency": 0.218, "width": 1.134, "height": 1.762, "tempCoefficient": -0.3, "colour": "#0d1117", "builtIn": false }]
+```
+
+- `id` and a positive `wattsPeak` are required per entry; entries without them, duplicate ids and built-in ids (`builtin-*`) are dropped on import.
+- `width` and `height` are metres; `efficiency` is 0–1; `tempCoefficient` is %/°C. Out-of-range numbers are clamped and a bad `colour` falls back to `#1d2b3a`.
+- The key is omitted until the project has a library. An empty array means the user deleted every type of their own.
+
 Object nodes keep stable SketchForge object IDs. Groups refer to child node IDs instead of array positions. Fillet/chamfer history refers to explicit “before” nodes. Feature dependencies are explicit and checked for cycles.
 
 Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version remains in the shape definition. Each distinct edge array is stored once, including references from groups and reversible edge-treatment history. Mesh coordinate arrays, B-Rep strings, and image data URLs are encoded and hashed once per immutable resource. Weak caches and a bounded text cache reuse this work on subsequent saves. Import restores shared mesh and edge objects across undo states. Long node traversals yield to the event loop between batches.
@@ -65,6 +77,7 @@ Nodes reference display edges through `cadDisplayEdgesAssetId`; the edge version
 - Undo and redo states according to the export choice: Unlimited, 100, 50, or 30 recent actions. Unlimited means every state still retained by the editor, including available redo states.
 - Workspace units, grid/snap settings, dimensions, and active offset workplane
 - The optional solar site location (latitude, longitude, time zone, north angle)
+- The project's own solar panel types
 
 Native primitives are regenerated from definitions and do not receive mesh assets. Source-backed STL, SVG, and STEP objects are regenerated from their original asset. Derived mesh assets are written only when the current editor has genuinely baked geometry (for example a boolean or edge treatment), or when an older local project no longer has its original imported source.
 

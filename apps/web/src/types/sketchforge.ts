@@ -1,3 +1,4 @@
+import type { PanelType } from "@/lib/solar/panelTypes";
 import type { SolarSite } from "@/lib/solar/site";
 export type ShapeKind =
   | "box"
@@ -89,6 +90,8 @@ export type WorkplaneWorkspaceSettings = {
   shapeCustomizations: ShapeCustomizationMap;
   /** SOLAR: optional site location for the solar planner (absent until the user sets one). */
   site?: SolarSite;
+  /** SOLAR: the project's own panel types (built-ins are not stored); absent until the user makes one. */
+  panelTypes?: PanelType[];
 };
 
 export type AlignAxis = "x" | "y" | "z";

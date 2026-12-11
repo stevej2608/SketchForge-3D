@@ -306,6 +306,33 @@
   gap: 6px;
 }
 
+.solar-library-footer {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.solar-library-footer > span {
+  color: var(--muted-strong);
+  font-size: 11px;
+}
+
+.solar-library-footer button:disabled,
+.solar-library-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.solar-issues {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  padding: 6px 8px 6px 22px;
+  border-radius: 6px;
+  background: rgba(214, 150, 20, 0.12);
+  color: #9a6700;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 /* Surfaces */
 .solar-surfaces > li.selected {
   border-color: var(--primary);

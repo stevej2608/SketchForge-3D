@@ -9291,6 +9291,7 @@ export function SketchForgeEditor({
           shapes={shapes}
           onHeatMapChange={setSolarHeatMap}
           onSiteChange={(site) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, site }, snap: snapGridRef.current })}
+          onPanelTypesChange={(panelTypes) => updateProjectWorkspaceSettings({ workspace: { ...workspaceSettingsRef.current, panelTypes }, snap: snapGridRef.current })}
           onSunChange={setSolarSun}
           onClose={() => setSolarMode(false)}
         />

@@ -1,6 +1,7 @@
 import type { GridSize, HistoryRetentionLimit, MeasurementAccuracy, ShapeCustomization, ShapeCustomizationMap, ShapeKind, WorkplaneWorkspaceSettings } from "@/types/sketchforge";
 import { normalizeScaleForUnits } from "@/lib/measurementUnits";
 import { DEFAULT_WORKPLANE_GRID_COLOR } from "@/lib/workplaneGrid";
+import { normalizePanelTypes } from "@/lib/solar/panelTypes";
 import { normalizeSolarSite } from "@/lib/solar/site";
 
 export const DEFAULT_SNAP_GRID: GridSize = "1.0 mm";
@@ -151,6 +152,7 @@ export function normalizeWorkspaceSettings(value: unknown, fallback: WorkplaneWo
   const units = stringOrDefault(candidate.units, fallback.units);
   // SOLAR: optional block; omitted (not undefined) when absent so older projects round-trip unchanged.
   const site = candidate.site === undefined ? fallback.site : normalizeSolarSite(candidate.site) ?? fallback.site;
+  const panelTypes = candidate.panelTypes === undefined ? fallback.panelTypes : normalizePanelTypes(candidate.panelTypes) ?? fallback.panelTypes;
   return {
     width: numberOrDefault(candidate.width, fallback.width),
     depth: numberOrDefault(candidate.depth, fallback.depth),
@@ -170,6 +172,7 @@ export function normalizeWorkspaceSettings(value: unknown, fallback: WorkplaneWo
     historyLimit: historyLimitOrDefault(candidate.historyLimit, fallback.historyLimit),
     shapeCustomizations: normalizeShapeCustomizations(candidate.shapeCustomizations, fallback.shapeCustomizations),
     ...(site ? { site } : {}),
+    ...(panelTypes ? { panelTypes } : {}),
   };
 }
 

@@ -1,9 +1,20 @@
 "use client";
 
 import { ChevronDown, ChevronRight, Copy, Lock, Pencil, ScanSearch, Trash2, X } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { heatColourCss, heatGradientCss } from "@/lib/solar/heatMap";
-import { mockYieldCsv, type MockPanelType } from "@/lib/solar/mockData";
+import { mockYieldCsv } from "@/lib/solar/mockData";
+import {
+  MAX_PANEL_TYPE_NAME_LENGTH,
+  PANEL_TYPE_LIMITS,
+  clonePanelType,
+  deletePanelType,
+  panelTypeIssues,
+  panelTypeUsage,
+  renamePanelType,
+  updatePanelType,
+  type PanelType,
+} from "@/lib/solar/panelTypes";
 import { compassPoint, surfaceIrradiationCsv, type SolarSurface } from "@/lib/solar/surfaces";
 import type { MonthlyClimate } from "@/lib/solar/climate";
 import type { HeatMapPeriod } from "./SolarMode";
@@ -30,7 +41,7 @@ type SolarSidebarProps = {
   site: SolarSite;
   scaleLabel: string;
   unitsLabel: string;
-  panelTypes: MockPanelType[];
+  panelTypes: PanelType[];
   surfaces: SolarSurface[];
   selectedSurfaceId: string | null;
   onSelectSurface: (id: string | null) => void;
@@ -43,7 +54,10 @@ type SolarSidebarProps = {
   month: number;
   onMonthChange: (month: number) => void;
   onSiteChange: (patch: Partial<SolarSite>) => void;
-  onPanelTypesChange: (types: MockPanelType[]) => void;
+  onPanelTypesChange: (types: PanelType[]) => void;
+  /** How many types are saved as "my defaults" for new projects. */
+  savedDefaultsCount: number;
+  onSaveDefaults: () => void;
   onSurfacesChange: (surfaces: SolarSurface[]) => void;
   onClose: () => void;
 };
@@ -84,7 +98,14 @@ export function SolarSidebar(props: SolarSidebarProps) {
           <SiteSection site={site} scaleLabel={props.scaleLabel} unitsLabel={props.unitsLabel} onSiteChange={props.onSiteChange} />
         </Section>
         <Section id="library" title="Panel library" open={open.library} onToggle={toggle} badge={String(panelTypes.length)}>
-          <PanelLibrary panelTypes={panelTypes} surfaces={surfaces} onPanelTypesChange={props.onPanelTypesChange} onSurfacesChange={props.onSurfacesChange} />
+          <PanelLibrary
+            panelTypes={panelTypes}
+            surfaces={surfaces}
+            savedDefaultsCount={props.savedDefaultsCount}
+            onPanelTypesChange={props.onPanelTypesChange}
+            onSurfacesChange={props.onSurfacesChange}
+            onSaveDefaults={props.onSaveDefaults}
+          />
         </Section>
         <Section id="surfaces" title="Roof & panels" open={open.surfaces} onToggle={toggle} badge={surfaces.length ? `${surfaces.filter((s) => s.enabled).length}/${surfaces.length} faces` : undefined}>
           <SurfaceList
@@ -152,139 +173,213 @@ function SiteSection({ site, scaleLabel, unitsLabel, onSiteChange }: { site: Sol
   );
 }
 
-function PanelLibrary({ panelTypes, surfaces, onPanelTypesChange, onSurfacesChange }: { panelTypes: MockPanelType[]; surfaces: SolarSurface[]; onPanelTypesChange: (types: MockPanelType[]) => void; onSurfacesChange: (surfaces: SolarSurface[]) => void }) {
+type PanelLibraryProps = {
+  panelTypes: PanelType[];
+  surfaces: SolarSurface[];
+  savedDefaultsCount: number;
+  onPanelTypesChange: (types: PanelType[]) => void;
+  onSurfacesChange: (surfaces: SolarSurface[]) => void;
+  onSaveDefaults: () => void;
+};
+
+function PanelLibrary({ panelTypes, surfaces, savedDefaultsCount, onPanelTypesChange, onSurfacesChange, onSaveDefaults }: PanelLibraryProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [switchToId, setSwitchToId] = useState<string>("");
 
-  const usage = (id: string) => surfaces.filter((surface) => surface.panelTypeId === id && surface.panelCount > 0).length;
-  const assigned = (id: string) => surfaces.filter((surface) => surface.panelTypeId === id).length;
-  const update = (id: string, patch: Partial<MockPanelType>) => onPanelTypesChange(panelTypes.map((type) => (type.id === id ? { ...type, ...patch } : type)));
+  const usage = useMemo(() => panelTypeUsage(surfaces), [surfaces]);
+  const withPanels = useMemo(() => panelTypeUsage(surfaces.filter((surface) => surface.panelCount > 0)), [surfaces]);
+  const projectCount = panelTypes.filter((type) => !type.builtIn).length;
 
-  const clone = (type: MockPanelType) => {
-    const copy: MockPanelType = { ...type, id: `user-${Date.now().toString(36)}`, name: `${type.name} (copy)`, builtIn: false };
-    const index = panelTypes.findIndex((candidate) => candidate.id === type.id);
-    onPanelTypesChange([...panelTypes.slice(0, index + 1), copy, ...panelTypes.slice(index + 1)]);
-    setRenamingId(copy.id);
+  const clone = (type: PanelType) => {
+    const result = clonePanelType(panelTypes, type.id);
+    if (!result) return;
+    onPanelTypesChange(result.library);
+    setRenamingId(result.clone.id);
   };
 
   const remove = (id: string) => {
-    if (assigned(id) > 0) {
+    const result = deletePanelType(panelTypes, surfaces, id);
+    if (result.ok) {
+      onPanelTypesChange(result.library);
+      if (editingId === id) setEditingId(null);
+    } else if (result.reason === "in-use") {
       setDeletingId(id);
       setSwitchToId(panelTypes.find((type) => type.id !== id)?.id ?? "");
-      return;
     }
-    onPanelTypesChange(panelTypes.filter((type) => type.id !== id));
   };
 
   const confirmSwitchAndDelete = () => {
     if (!deletingId || !switchToId) return;
-    onSurfacesChange(surfaces.map((surface) => (surface.panelTypeId === deletingId ? { ...surface, panelTypeId: switchToId } : surface)));
-    onPanelTypesChange(panelTypes.filter((type) => type.id !== deletingId));
+    const result = deletePanelType(panelTypes, surfaces, deletingId, switchToId);
+    if (!result.ok) return;
+    onSurfacesChange(result.items);
+    onPanelTypesChange(result.library);
     setDeletingId(null);
   };
 
   return (
     <ul className="solar-library">
-      {panelTypes.map((type) => (
-        <li key={type.id} className={editingId === type.id ? "editing" : ""}>
-          <div className="solar-library-row">
-            <span className="solar-swatch" style={{ background: type.colour }} aria-hidden="true" />
-            <div className="solar-library-name">
-              {renamingId === type.id ? (
-                <input
-                  autoFocus
-                  defaultValue={type.name}
-                  aria-label="Panel type name"
-                  onBlur={(event) => {
-                    update(type.id, { name: event.target.value.trim() || type.name });
-                    setRenamingId(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-                    if (event.key === "Escape") setRenamingId(null);
-                  }}
-                />
-              ) : (
-                <strong title={type.name}>{type.name}</strong>
-              )}
-              <span>
-                {type.wattsPeak} W · {(type.efficiency * 100).toFixed(1)} % · {type.width.toFixed(2)}×{type.height.toFixed(2)} m
-                {usage(type.id) ? ` · used ×${usage(type.id)}` : ""}
-              </span>
-            </div>
-            {type.builtIn ? <Lock size={13} className="solar-lock" aria-label="Built-in, read-only" /> : null}
-          </div>
-          <div className="solar-library-actions">
-            <button type="button" onClick={() => clone(type)} title="Clone">
-              <Copy size={13} /> Clone
-            </button>
-            <button type="button" disabled={type.builtIn} onClick={() => setRenamingId(type.id)} title={type.builtIn ? "Built-in types are read-only; clone it first" : "Rename"}>
-              Rename
-            </button>
-            <button type="button" disabled={type.builtIn} onClick={() => setEditingId(editingId === type.id ? null : type.id)} title={type.builtIn ? "Built-in types are read-only; clone it first" : "Edit"}>
-              <Pencil size={13} /> Edit
-            </button>
-            <button type="button" disabled={type.builtIn} onClick={() => remove(type.id)} title={type.builtIn ? "Built-in types can't be deleted" : "Delete"}>
-              <Trash2 size={13} />
-            </button>
-          </div>
-          {deletingId === type.id ? (
-            <div className="solar-delete-confirm">
-              <span>Used by {assigned(type.id)} surface(s). Switch them to:</span>
-              <select value={switchToId} onChange={(event) => setSwitchToId(event.target.value)} aria-label="Replacement panel type">
-                {panelTypes.filter((candidate) => candidate.id !== type.id).map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.name}
-                  </option>
-                ))}
-              </select>
-              <div>
-                <button type="button" className="danger" onClick={confirmSwitchAndDelete}>
-                  Switch & delete
-                </button>
-                <button type="button" onClick={() => setDeletingId(null)}>
-                  Cancel
-                </button>
+      {panelTypes.map((type) => {
+        const issues = editingId === type.id ? panelTypeIssues(type) : [];
+        const used = usage.get(type.id) ?? 0;
+        return (
+          <li key={type.id} className={editingId === type.id ? "editing" : ""}>
+            <div className="solar-library-row">
+              <span className="solar-swatch" style={{ background: type.colour }} aria-hidden="true" />
+              <div className="solar-library-name">
+                {renamingId === type.id ? (
+                  <input
+                    autoFocus
+                    defaultValue={type.name}
+                    maxLength={MAX_PANEL_TYPE_NAME_LENGTH}
+                    aria-label="Panel type name"
+                    onFocus={(event) => event.target.select()}
+                    onBlur={(event) => {
+                      onPanelTypesChange(renamePanelType(panelTypes, type.id, event.target.value));
+                      setRenamingId(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") (event.target as HTMLInputElement).blur();
+                      if (event.key === "Escape") setRenamingId(null);
+                    }}
+                  />
+                ) : (
+                  <strong title={type.name} onDoubleClick={() => !type.builtIn && setRenamingId(type.id)}>
+                    {type.name}
+                  </strong>
+                )}
+                <span>
+                  {type.wattsPeak} W · {(type.efficiency * 100).toFixed(1)} % · {type.width.toFixed(2)}×{type.height.toFixed(2)} m
+                  {withPanels.get(type.id) ? ` · used ×${withPanels.get(type.id)}` : ""}
+                </span>
               </div>
+              {type.builtIn ? <Lock size={13} className="solar-lock" aria-label="Built-in, read-only" /> : null}
             </div>
-          ) : null}
-          {editingId === type.id ? (
-            <div className="solar-form compact">
-              <NumberField label="Peak power (W)" value={type.wattsPeak} step={5} onChange={(value) => update(type.id, { wattsPeak: value })} />
-              <NumberField label="Efficiency (%)" value={+(type.efficiency * 100).toFixed(1)} step={0.1} onChange={(value) => update(type.id, { efficiency: value / 100 })} />
-              <NumberField label="Width (m)" value={type.width} step={0.001} onChange={(value) => update(type.id, { width: value })} />
-              <NumberField label="Height (m)" value={type.height} step={0.001} onChange={(value) => update(type.id, { height: value })} />
-              <NumberField label="Temp. coeff. (%/°C)" value={type.tempCoefficient} step={0.01} onChange={(value) => update(type.id, { tempCoefficient: value })} />
-              <label>
-                <span>Colour</span>
-                <input type="color" value={type.colour} onChange={(event) => update(type.id, { colour: event.target.value })} />
-              </label>
+            <div className="solar-library-actions">
+              <button type="button" onClick={() => clone(type)} title={type.builtIn ? "Make an editable copy" : "Clone"}>
+                <Copy size={13} /> Clone
+              </button>
+              <button type="button" disabled={type.builtIn} onClick={() => setRenamingId(type.id)} title={type.builtIn ? "Built-in types are read-only; clone it first" : "Rename"}>
+                Rename
+              </button>
+              <button
+                type="button"
+                disabled={type.builtIn}
+                aria-expanded={editingId === type.id}
+                onClick={() => setEditingId(editingId === type.id ? null : type.id)}
+                title={type.builtIn ? "Built-in types are read-only; clone it first" : "Edit"}
+              >
+                <Pencil size={13} /> Edit
+              </button>
+              <button
+                type="button"
+                disabled={type.builtIn}
+                aria-label={`Delete ${type.name}`}
+                onClick={() => remove(type.id)}
+                title={type.builtIn ? "Built-in types can't be deleted" : used ? `Delete (used by ${used} face${used === 1 ? "" : "s"})` : "Delete"}
+              >
+                <Trash2 size={13} />
+              </button>
             </div>
-          ) : null}
-        </li>
-      ))}
+            {deletingId === type.id ? (
+              <div className="solar-delete-confirm">
+                <span>
+                  Used by {used} face{used === 1 ? "" : "s"}. Switch {used === 1 ? "it" : "them"} to:
+                </span>
+                <select value={switchToId} onChange={(event) => setSwitchToId(event.target.value)} aria-label="Replacement panel type">
+                  {panelTypes
+                    .filter((candidate) => candidate.id !== type.id)
+                    .map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                      </option>
+                    ))}
+                </select>
+                <div>
+                  <button type="button" className="danger" onClick={confirmSwitchAndDelete}>
+                    Switch & delete
+                  </button>
+                  <button type="button" onClick={() => setDeletingId(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {editingId === type.id ? (
+              <div className="solar-form compact">
+                <NumberField label="Peak power (W)" value={type.wattsPeak} step={5} limits={PANEL_TYPE_LIMITS.wattsPeak} onChange={(value) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { wattsPeak: value }))} />
+                <NumberField
+                  label="Efficiency (%)"
+                  value={+(type.efficiency * 100).toFixed(2)}
+                  step={0.1}
+                  limits={{ min: PANEL_TYPE_LIMITS.efficiency.min * 100, max: PANEL_TYPE_LIMITS.efficiency.max * 100 }}
+                  onChange={(value) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { efficiency: value / 100 }))}
+                />
+                <NumberField label="Width (m)" value={type.width} step={0.001} limits={PANEL_TYPE_LIMITS.width} onChange={(value) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { width: value }))} />
+                <NumberField label="Height (m)" value={type.height} step={0.001} limits={PANEL_TYPE_LIMITS.height} onChange={(value) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { height: value }))} />
+                <NumberField
+                  label="Temp. coeff. (%/°C)"
+                  value={type.tempCoefficient}
+                  step={0.01}
+                  limits={PANEL_TYPE_LIMITS.tempCoefficient}
+                  onChange={(value) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { tempCoefficient: value }))}
+                />
+                <label>
+                  <span>Colour</span>
+                  <input type="color" value={type.colour} onChange={(event) => onPanelTypesChange(updatePanelType(panelTypes, type.id, { colour: event.target.value }))} />
+                </label>
+                {issues.length ? (
+                  <ul className="solar-issues" aria-label="Check these values">
+                    {issues.map((issue) => (
+                      <li key={issue.field + issue.message}>{issue.message}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
       <li className="solar-library-footer">
-        <button type="button" disabled title="Comes with phase 5">
-          Save to my defaults…
+        <button
+          type="button"
+          disabled={projectCount === 0}
+          onClick={onSaveDefaults}
+          title={projectCount ? "New projects start with these types (built-ins are always there)" : "Clone a type first; built-ins are always available"}
+        >
+          Save {projectCount || ""} to my defaults
         </button>
+        <span>{savedDefaultsCount ? `${savedDefaultsCount} saved for new projects` : "Saved with this project"}</span>
       </li>
     </ul>
   );
 }
 
-function NumberField({ label, value, step, onChange }: { label: string; value: number; step: number; onChange: (value: number) => void }) {
+/** A number input that saves on blur or Enter, so clamping doesn't fight typing. */
+function NumberField({ label, value, step, limits, onChange }: { label: string; value: number; step: number; limits?: { min: number; max: number }; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const next = Number(draft);
+    if (draft.trim() !== "" && Number.isFinite(next) && next !== value) onChange(next);
+    else setDraft(String(value));
+  };
   return (
     <label>
       <span>{label}</span>
       <input
         type="number"
         step={step}
-        value={value}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          if (event.target.value.trim() !== "" && Number.isFinite(next)) onChange(next);
+        min={limits?.min}
+        max={limits?.max}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+          if (event.key === "Escape") setDraft(String(value));
         }}
       />
     </label>
@@ -361,7 +456,7 @@ function SurfaceList({
   onSurfacesChange,
 }: {
   surfaces: SolarSurface[];
-  panelTypes: MockPanelType[];
+  panelTypes: PanelType[];
   selectedId: string | null;
   month: number;
   analysis: SolarAnalysisView;

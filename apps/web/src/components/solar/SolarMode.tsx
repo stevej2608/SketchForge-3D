@@ -11,8 +11,8 @@ import {
   MOCK_SURFACES,
   mockSystemKwp,
   mockYieldSummary,
-  type MockPanelType,
 } from "@/lib/solar/mockData";
+import { defaultPanelTypeId, panelLibrary, projectPanelTypes, repairPanelTypeRefs, type PanelType } from "@/lib/solar/panelTypes";
 import { cellValues, valueRange } from "@/lib/solar/shading";
 import { DEFAULT_SOLAR_SITE, metresPerModelUnit, patchSolarSite, type SolarSite } from "@/lib/solar/site";
 import { surfacesFromShading, type SolarSurface } from "@/lib/solar/surfaces";
@@ -23,6 +23,7 @@ import type { SolarHeatMap } from "./solarHeatMap";
 import { SolarSidebar, type SolarAnalysisView } from "./SolarSidebar";
 import { SolarTimeBar } from "./SolarTimeBar";
 import { SunOverlay } from "./SunOverlay";
+import { readPanelTypeDefaults, writePanelTypeDefaults } from "./panelTypeDefaults";
 import { useSolarShading } from "./useSolarShading";
 
 /** What the viewport needs to place its key light as the sun. */
@@ -38,6 +39,8 @@ type SolarModeProps = {
   shapes: WorkplaneShape[];
   /** Persists a new site into the project's workspace settings. */
   onSiteChange: (site: SolarSite) => void;
+  /** Persists the project's own panel types (built-ins excluded) into the workspace settings. */
+  onPanelTypesChange: (panelTypes: PanelType[]) => void;
   onSunChange: (sun: SolarSunLight) => void;
   onHeatMapChange: (heatMap: SolarHeatMap | null) => void;
   onClose: () => void;
@@ -94,10 +97,15 @@ function scenePositions(shapes: WorkplaneShape[]): Float32Array {
   return out;
 }
 
-export function SolarMode({ workspace, shapes, onSiteChange, onSunChange, onHeatMapChange, onClose }: SolarModeProps) {
+export function SolarMode({ workspace, shapes, onSiteChange, onPanelTypesChange, onSunChange, onHeatMapChange, onClose }: SolarModeProps) {
   // The site lives in the workspace settings (saved with the project and in .skf).
   const site = workspace.site ?? DEFAULT_SOLAR_SITE;
-  const [panelTypes, setPanelTypes] = useState<MockPanelType[]>(MOCK_PANEL_TYPES);
+  // Panel library: built-ins + the project's own types (workspace.panelTypes). A project
+  // that has never had a library starts with the user's saved defaults.
+  const [savedDefaults, setSavedDefaults] = useState<PanelType[]>(readPanelTypeDefaults);
+  const projectTypes = workspace.panelTypes ?? savedDefaults;
+  const panelTypes = useMemo(() => panelLibrary(projectTypes), [projectTypes]);
+  const setPanelTypes = useCallback((library: PanelType[]) => onPanelTypesChange(projectPanelTypes(library)), [onPanelTypesChange]);
   const [surfaces, setSurfaces] = useState<SolarSurface[]>([]);
   const [month, setMonth] = useState(5);
   const [hour, setHour] = useState(14);
@@ -171,12 +179,20 @@ export function SolarMode({ workspace, shapes, onSiteChange, onSunChange, onHeat
   const result = shading.state.status === "done" ? shading.state.result : null;
   useEffect(() => {
     if (!result) return;
-    const next = surfacesFromShading(result, surfacesRef.current, panelTypes.find((type) => !type.builtIn)?.id ?? panelTypes[0]?.id ?? "");
+    const next = surfacesFromShading(result, surfacesRef.current, defaultPanelTypeId(panelTypes));
     setSurfaces(next);
     setSelectedSurfaceId((current) => (next.some((s) => s.id === current) ? current : next[0]?.id ?? null));
     // panelTypes only picks a default type for new faces; don't redo the surfaces when it changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
+
+  // A type can vanish under the surfaces (undo, import, another tab): fall back to the default type.
+  useEffect(() => {
+    setSurfaces((current) => {
+      const repaired = repairPanelTypeRefs(current, panelTypes, defaultPanelTypeId(panelTypes));
+      return repaired.some((surface, index) => surface !== current[index]) ? repaired : current;
+    });
+  }, [panelTypes]);
 
   const stale = Boolean(
     analysisInputs &&
@@ -266,6 +282,8 @@ export function SolarMode({ workspace, shapes, onSiteChange, onSunChange, onHeat
         onMonthChange={setMonth}
         onSiteChange={(patch) => onSiteChange(patchSolarSite(site, patch))}
         onPanelTypesChange={setPanelTypes}
+        savedDefaultsCount={savedDefaults.length}
+        onSaveDefaults={() => setSavedDefaults(writePanelTypeDefaults(panelTypes))}
         onSurfacesChange={setSurfaces}
         onClose={onClose}
       />

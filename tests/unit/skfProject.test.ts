@@ -645,4 +645,12 @@ describe("SketchForge .skf project packages", () => {
     expect("site" in packageDocument(withoutSite).document.editor.workspace).toBe(false);
     expect((await importSkfProject(withoutSite)).workspace.site).toBeUndefined();
   });
+
+  it("round-trips the project's own panel types", async () => {
+    const panelTypes = [{ id: "user-quote", name: "400 W (quote)", wattsPeak: 400, efficiency: 0.205, width: 1.134, height: 1.722, tempCoefficient: -0.34, colour: "#1d2b3a", builtIn: false }];
+    const exported = await exportSkfProject(input([], { workspace: { ...DEFAULT_WORKPLANE_WORKSPACE, panelTypes } }));
+    expect(packageDocument(exported).document.editor.workspace.panelTypes).toEqual(panelTypes);
+    expect((await importSkfProject(exported)).workspace.panelTypes).toEqual(panelTypes);
+    expect("panelTypes" in packageDocument(await exportSkfProject(input([]))).document.editor.workspace).toBe(false);
+  });
 });

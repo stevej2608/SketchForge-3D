@@ -9,3 +9,4 @@ export * from "./rayScene";
 export * from "./shading";
 export * from "./heatMap";
 export * from "./surfaces";
+export * from "./panelTypes";

@@ -1,31 +1,14 @@
 // Phase M mock-up data for the parts of the solar UI the engine doesn't drive yet
-// (panel types, surfaces, yield). Phases 4–5 replace these. The sun position,
+// (surfaces, yield). Panel types are real since phase 5 (`panelTypes.ts`). Phases 4–5 replace these. The sun position,
 // day length and sun path come from the real engine (`sunView.ts`) since phase 3.
 
+import { panelLibrary, type PanelType } from "./panelTypes";
 import { MONTH_NAMES } from "./sunView";
 
-export type MockPanelType = {
-  id: string;
-  name: string;
-  wattsPeak: number;
-  /** 0–1 */
-  efficiency: number;
-  /** metres */
-  width: number;
-  /** metres */
-  height: number;
-  /** %/°C, negative */
-  tempCoefficient: number;
-  colour: string;
-  builtIn: boolean;
-};
+/** The mock-up's "installer's quote" type, used only to scale the fake yield. */
+export const MOCK_QUOTE_PANEL_TYPE: PanelType = { id: "user-quote", name: "400 W (installer's quote)", wattsPeak: 400, efficiency: 0.205, width: 1.134, height: 1.722, tempCoefficient: -0.34, colour: "#1d2b3a", builtIn: false };
 
-export const MOCK_PANEL_TYPES: MockPanelType[] = [
-  { id: "builtin-400", name: "Generic 400 W mono", wattsPeak: 400, efficiency: 0.205, width: 1.134, height: 1.722, tempCoefficient: -0.34, colour: "#1d2b3a", builtIn: true },
-  { id: "builtin-435", name: "Generic 435 W all-black", wattsPeak: 435, efficiency: 0.218, width: 1.134, height: 1.762, tempCoefficient: -0.3, colour: "#0d1117", builtIn: true },
-  { id: "builtin-350", name: "Generic 350 W compact", wattsPeak: 350, efficiency: 0.195, width: 1.04, height: 1.69, tempCoefficient: -0.35, colour: "#23344a", builtIn: true },
-  { id: "user-quote", name: "400 W (installer's quote)", wattsPeak: 400, efficiency: 0.205, width: 1.134, height: 1.722, tempCoefficient: -0.34, colour: "#1d2b3a", builtIn: false },
-];
+export const MOCK_PANEL_TYPES: PanelType[] = panelLibrary([MOCK_QUOTE_PANEL_TYPE]);
 
 export type MockSurface = {
   id: string;
@@ -53,7 +36,7 @@ export const MOCK_MONTHLY_KWH = [131, 211, 362, 482, 553, 548, 556, 487, 392, 26
 
 export const MOCK_SHADING_LOSS_PCT = 6.8;
 
-export function mockSystemKwp(surfaces: MockSurface[], panelTypes: MockPanelType[]) {
+export function mockSystemKwp(surfaces: MockSurface[], panelTypes: readonly PanelType[]) {
   const byId = new Map(panelTypes.map((type) => [type.id, type]));
   return surfaces.reduce((sum, surface) => sum + surface.panelCount * (byId.get(surface.panelTypeId)?.wattsPeak ?? 0), 0) / 1000;
 }
