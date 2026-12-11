@@ -71,6 +71,7 @@ import { applySolarHeatMap, type SolarHeatMap } from "@/components/solar/solarHe
 import { applySolarCompass, type SolarCompass } from "@/components/solar/solarCompass";
 import { applySolarPanelPreview } from "@/components/solar/solarPanelPreview";
 import type { SolarPlaceController, SolarPointerEvent } from "@/components/solar/panelPlacer";
+import { onlySolarPanelsSelected } from "@/lib/solar/panelYield"; // SOLAR:
 import { orbitViewCubeOffset, VIEW_CUBE_DRAG_THRESHOLD_PX } from "@/lib/viewCubeOrbit";
 
 const WORKPLANE_WIDTH = 200;
@@ -6842,9 +6843,10 @@ function syncTransformOverlay(
     { point: liftPoint, handle: { key: liftHandleKey, className: showLowerHandles ? "height-lift lower" : "height-lift", kind: "lift" as const, x: liftPoint.x, y: liftPoint.y, title: "Lift", angle: liftHandleAngle } },
   ].filter(({ point }) => point.visible).map(({ handle }) => handle);
   const rotationChromeVisible = !cameraInsideSelection && centerPoint.visible;
+  const spinOnly = onlySolarPanelsSelected(shapes, selectedIds); // SOLAR: panels tilt via their mount, not by tipping
   const rotateHandles = rotationChromeVisible ? [
-    rotateLeftSource.visible ? { key: "rotate-left", className: "screen-left", x: rotateLeft.x, y: rotateLeft.y, plane: normalizedRotationPlaneBasis(rotationHandlePlanes.x, true) } : null,
-    rotateRightSource.visible ? { key: "rotate-right", className: "screen-right", x: rotateRight.x, y: rotateRight.y, plane: normalizedRotationPlaneBasis(rotationHandlePlanes.z, true) } : null,
+    rotateLeftSource.visible && !spinOnly ? { key: "rotate-left", className: "screen-left", x: rotateLeft.x, y: rotateLeft.y, plane: normalizedRotationPlaneBasis(rotationHandlePlanes.x, true) } : null,
+    rotateRightSource.visible && !spinOnly ? { key: "rotate-right", className: "screen-right", x: rotateRight.x, y: rotateRight.y, plane: normalizedRotationPlaneBasis(rotationHandlePlanes.z, true) } : null,
     rotateBottomSource.visible ? { key: "rotate-bottom", className: "screen-bottom", x: rotateBottom.x, y: rotateBottom.y, plane: normalizedRotationPlaneBasis(rotationHandlePlanes.y, true) } : null,
   ].filter((handle): handle is NonNullable<typeof handle> => Boolean(handle)) : [];
 

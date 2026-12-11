@@ -23,7 +23,7 @@ import {
   type LayoutSpec,
 } from "@/lib/solar/panelLayout";
 import { BUILT_IN_PANEL_TYPES, panelLibrary, type PanelType } from "@/lib/solar/panelTypes";
-import { analysedFaces, arrayYield, arrayYieldCsv, optimalOrientation, placedPanels, rectShadingFactors } from "@/lib/solar/panelYield";
+import { analysedFaces, arrayYield, arrayYieldCsv, onlySolarPanelsSelected, optimalOrientation, placedPanels, rectShadingFactors } from "@/lib/solar/panelYield";
 import { pvYield } from "@/lib/solar/pvYield";
 import { analyseRoofShading } from "@/lib/solar/shading";
 import type { Vec3 } from "@/lib/solar/planarFaces";
@@ -145,6 +145,19 @@ describe("panel shapes", () => {
       const again = basisFromEulerXYZ(...back);
       for (const [a, b] of [[x, again.x], [y, again.y], [z, again.z]]) for (let i = 0; i < 3; i += 1) expect(a[i]).toBeCloseTo(b[i], 9);
     }
+  });
+
+  it("knows when only panels are selected (the viewport then hides the tipping handles)", () => {
+    const panel = { id: "p", solarPanel: { panelTypeId: "t" } } as WorkplaneShape;
+    const panel2 = { id: "q", solarPanel: { panelTypeId: "t" } } as WorkplaneShape;
+    const wall = { id: "w" } as WorkplaneShape;
+    const shapes = [panel, panel2, wall];
+    expect(onlySolarPanelsSelected(shapes, ["p"])).toBe(true);
+    expect(onlySolarPanelsSelected(shapes, ["p", "q"])).toBe(true);
+    expect(onlySolarPanelsSelected(shapes, ["p", "w"])).toBe(false);
+    expect(onlySolarPanelsSelected(shapes, ["w"])).toBe(false);
+    expect(onlySolarPanelsSelected(shapes, [])).toBe(false);
+    expect(onlySolarPanelsSelected(shapes, ["missing"])).toBe(false);
   });
 
   it("puts a box flat on a sloped face, as the viewport draws it", () => {

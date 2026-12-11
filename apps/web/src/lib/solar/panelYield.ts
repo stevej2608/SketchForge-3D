@@ -26,6 +26,17 @@ export function isSolarPanel(shape: WorkplaneShape): boolean {
   return Boolean(shape.solarPanel);
 }
 
+/**
+ * True when every selected id is a placed panel. The viewport then hides the handles that tip
+ * a shape on its X and Z axes: a box tipped about its centre sinks an edge into the roof, and
+ * the shading trace counts that as shade. Tilt panels with the Place Panels mount instead.
+ */
+export function onlySolarPanelsSelected(shapes: readonly WorkplaneShape[], selectedIds: readonly string[]): boolean {
+  if (selectedIds.length === 0) return false;
+  const byId = new Map(shapes.map((shape) => [shape.id, shape]));
+  return selectedIds.every((id) => Boolean(byId.get(id)?.solarPanel));
+}
+
 /** Every visible panel shape (top level only), with its pose. */
 export function placedPanels(shapes: readonly WorkplaneShape[], northAngleDeg = 0): PlacedPanel[] {
   return shapes
